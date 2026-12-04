@@ -1,4 +1,6 @@
+using System.Data;
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SmartMetroService.Domain.Entities;
@@ -31,6 +33,9 @@ public class DatabaseSeeder
     }
 
     // Startup must never fail because of seeding, so every problem is logged and swallowed here.
+    // The seeder uses the DbContext directly because it is startup infrastructure with its own explicit transaction,
+    // not a request flow. If EnableRetryOnFailure is ever added, the transaction must move inside
+    // Database.CreateExecutionStrategy().ExecuteAsync.
     public async Task SeedAsync(CancellationToken ct = default)
     {
         try
@@ -43,14 +48,43 @@ public class DatabaseSeeder
 
             var data = LoadDhakaMrtLine6();
 
-            // One transaction: a failure part-way leaves no half-seeded tables.
             await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            await AcquireSeedLockAsync(ct);
 
-            await SeedStationsAsync(data, ct);
-            await SeedDistancesAsync(data, ct);
-            await SeedSettingsAsync(data.Settings, ct);
+            var stationsEmpty = !await _db.Stations.AnyAsync(ct);
+            var distancesEmpty = !await _db.StationDistances.AnyAsync(ct);
+            var settingsEmpty = !await _db.Settings.AnyAsync(ct);
+
+            if (stationsEmpty && distancesEmpty && settingsEmpty)
+            {
+                await SeedAllAsync(data, ct);
+                await transaction.CommitAsync(ct);
+                _logger.LogInformation(
+                    "Seed data applied: {Stations} stations, {Distances} distances, 1 settings row.",
+                    data.Stations.Count,
+                    data.Distances.Count);
+                return;
+            }
 
             await transaction.CommitAsync(ct);
+
+            if (!stationsEmpty && !distancesEmpty && !settingsEmpty)
+            {
+                _logger.LogInformation("Seed data skipped: the database is already seeded.");
+                return;
+            }
+
+            var tables = new (string Name, bool IsEmpty)[]
+            {
+                ("Stations", stationsEmpty),
+                ("StationDistances", distancesEmpty),
+                ("Settings", settingsEmpty)
+            };
+            _logger.LogError(
+                "Seed data not applied: the seed tables are only partly filled. Empty: {Empty}. With rows: {Filled}. "
+                + "Stations and fares will be missing until the tables are fixed by hand.",
+                string.Join(", ", tables.Where(t => t.IsEmpty).Select(t => t.Name)),
+                string.Join(", ", tables.Where(t => !t.IsEmpty).Select(t => t.Name)));
         }
         catch (OperationCanceledException)
         {
@@ -58,20 +92,33 @@ public class DatabaseSeeder
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Seed data was not applied. The database may not be migrated; startup continues.");
+            _logger.LogError(
+                ex,
+                "Seed data was not applied: stations and fares will be missing. "
+                + "The database may not be migrated; startup continues.");
         }
     }
 
-    private async Task SeedStationsAsync(SeedData data, CancellationToken ct)
+    // Stops two instances starting at once from both seeding. The lock is owned by the transaction,
+    // so it is released on commit or rollback.
+    private async Task AcquireSeedLockAsync(CancellationToken ct)
     {
-        if (await _db.Stations.AnyAsync(ct))
+        var result = new SqlParameter("@result", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        await _db.Database.ExecuteSqlRawAsync(
+            "EXEC @result = sp_getapplock @Resource = 'SmartMetroService.Seed', "
+            + "@LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000",
+            new object[] { result }, ct);
+        if ((int)result.Value! < 0)
         {
-            _logger.LogInformation("Stations: the table already has rows, skipped seeding.");
-            return;
+            throw new InvalidOperationException("Could not acquire the seed lock.");
         }
+    }
 
+    private async Task SeedAllAsync(SeedData data, CancellationToken ct)
+    {
         var now = DateTime.UtcNow;
-        _db.Stations.AddRange(data.Stations.Select(s => new Station
+
+        var stations = data.Stations.Select(s => new Station
         {
             StationName = s.Name,
             StationLocation = s.Location,
@@ -81,74 +128,26 @@ public class DatabaseSeeder
             IsActive = s.IsActive,
             CreatedAt = now,
             UpdatedAt = now
-        }));
+        }).ToList();
+        var stationsByName = stations.ToDictionary(s => s.StationName);
 
-        await _db.SaveChangesAsync(ct);
-        _logger.LogInformation("Stations: seeded {Count} rows.", data.Stations.Count);
-    }
-
-    private async Task SeedDistancesAsync(SeedData data, CancellationToken ct)
-    {
-        if (await _db.StationDistances.AnyAsync(ct))
-        {
-            _logger.LogInformation("StationDistances: the table already has rows, skipped seeding.");
-            return;
-        }
-
-        var names = data.Stations.Select(s => s.Name)
-            .Concat(data.Distances.SelectMany(d => new[] { d.From, d.To }))
-            .Distinct()
-            .ToList();
-
-        var idsByName = (await _db.Stations
-                .Where(s => names.Contains(s.StationName))
-                .Select(s => new { s.StationName, s.StationId })
-                .ToListAsync(ct))
-            .GroupBy(s => s.StationName)
-            .ToDictionary(g => g.Key, g => g.Min(s => s.StationId));
-
-        var missing = names.Where(name => !idsByName.ContainsKey(name)).ToList();
-        if (missing.Count > 0)
-        {
-            _logger.LogWarning(
-                "StationDistances: skipped seeding because {Count} station(s) from the seed file are missing: {Names}",
-                missing.Count,
-                string.Join(", ", missing));
-            return;
-        }
-
-        var now = DateTime.UtcNow;
+        _db.Stations.AddRange(stations);
         _db.StationDistances.AddRange(data.Distances.Select(d => new StationDistance
         {
-            FromStationId = idsByName[d.From],
-            ToStationId = idsByName[d.To],
+            FromStation = stationsByName[d.From],
+            ToStation = stationsByName[d.To],
             Distance = d.Km,
             CreatedAt = now,
             UpdatedAt = now
         }));
-
-        await _db.SaveChangesAsync(ct);
-        _logger.LogInformation("StationDistances: seeded {Count} rows.", data.Distances.Count);
-    }
-
-    private async Task SeedSettingsAsync(SeedSettings settings, CancellationToken ct)
-    {
-        if (await _db.Settings.AnyAsync(ct))
-        {
-            _logger.LogInformation("Settings: the table already has rows, skipped seeding.");
-            return;
-        }
-
-        var now = DateTime.UtcNow;
         _db.Settings.Add(new Settings
         {
-            UnitFare = settings.UnitFare,
-            MinimumFare = settings.MinimumFare,
+            UnitFare = data.Settings.UnitFare,
+            MinimumFare = data.Settings.MinimumFare,
             CreatedAt = now,
             UpdatedAt = now
         });
 
         await _db.SaveChangesAsync(ct);
-        _logger.LogInformation("Settings: seeded 1 row.");
     }
 }

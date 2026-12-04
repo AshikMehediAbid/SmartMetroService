@@ -23,9 +23,14 @@ journeys and payments.
 so deletes are hard deletes.
 
 **Seed data.** At startup `DatabaseSeeder` (`SmartMetroService.Storage/Seeding/`) fills `Stations`, `StationDistances`
-and `Settings` from the embedded `SeedData/dhaka-mrt-line6.json` (Dhaka MRT Line 6, 16 stations; 5 Tk/km, minimum 20),
-each only when that table has no rows. The distances are fitted to the official fare chart under round-up fares
-(#51, #35), not surveyed track lengths.
+and `Settings` from the embedded `SeedData/dhaka-mrt-line6.json` (Dhaka MRT Line 6, 16 stations; 5 Tk/km, minimum 20).
+It is all three tables or nothing: it seeds only when all three are empty, logs "already seeded" and does nothing when
+all three have rows, and logs an Error and seeds nothing when only some are empty. The seed runs in one transaction
+that first takes a transaction-scoped app lock (`sp_getapplock` on `SmartMetroService.Seed`), so two instances
+starting together cannot both seed. Setting `Seeding:Enabled` to `false` skips the seed entirely (default `true`, in
+every environment). Deleting every station and restarting re-seeds only if `StationDistances` and `Settings` are empty
+too; otherwise the seeder logs the partial state and seeds nothing. The distances are fitted to the official fare chart
+under round-up fares (#51, #35), not surveyed track lengths.
 
 User-owned rows reference the user by `UserId` without a foreign key to `Users`. Ownership is enforced in queries, not
 by the database: every query on these tables filters by the caller's user id.

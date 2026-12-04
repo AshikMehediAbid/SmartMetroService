@@ -27,6 +27,8 @@ another (`PaymentService` calls `StationService`, `WalletService`, `TicketServic
 1. `Program.cs`: `AddDependencies` → JWT auth → authorization → controllers. Middleware: HTTPS redirection, CORS policy
    `AllowNgFrontend` (`http://localhost:4200`, credentials allowed), authentication, authorization. OpenAPI JSON is
    mapped only in Development (`/openapi/v1.json`). No global exception handler on `master`.
+   After `Build()` and the middleware and endpoint setup, and before `app.Run()`, `SeedDatabaseAsync` runs the
+   `DatabaseSeeder` once (skipped when `Seeding:Enabled` is `false`). It never fails startup; see `data-model.md`.
 2. A controller binds a DTO, reads the caller from `User` (`ClaimTypes.Email`, or `sub` for logout), calls one manager
    and maps the result to `ApiResponse<T>` or a plain object (see `api-conventions.md`).
 3. A manager loads and changes entities through `IUnitOfWork` repositories, then calls `CompleteAsync()`
