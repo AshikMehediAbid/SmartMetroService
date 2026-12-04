@@ -22,6 +22,11 @@ journeys and payments.
 `BaseEntity` adds `CreatedAt`, `UpdatedAt` (set from `DateTime.Now`, G8) and `IsDeleted`; nothing reads `IsDeleted`,
 so deletes are hard deletes.
 
+**Seed data.** At startup `DatabaseSeeder` (`SmartMetroService.Storage/Seeding/`) fills `Stations`, `StationDistances`
+and `Settings` from the embedded `SeedData/dhaka-mrt-line6.json` (Dhaka MRT Line 6, 16 stations; 5 Tk/km, minimum 20),
+each only when that table has no rows. The distances are fitted to the official fare chart under round-up fares
+(#51, #35), not surveyed track lengths.
+
 User-owned rows reference the user by `UserId` without a foreign key to `Users`. Ownership is enforced in queries, not
 by the database: every query on these tables filters by the caller's user id.
 
