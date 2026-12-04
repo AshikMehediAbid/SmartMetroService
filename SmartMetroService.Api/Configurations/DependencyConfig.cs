@@ -6,6 +6,7 @@ using SmartMetroService.Application.Managers;
 using SmartMetroService.Application.Mapping;
 using SmartMetroService.Application.Models;
 using SmartMetroService.Storage.Repositories;
+using SmartMetroService.Storage.Seeding;
 using SmartMetroService.Storage.Sql;
 using System.Text.Json.Serialization;
 
@@ -46,6 +47,9 @@ public static class DependencyConfig
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IRapidPassRepository, RapidPassRepository>();
         services.AddScoped<IJourneyRepository, JourneyRepository>();
+
+        // Startup seeding
+        services.AddScoped<DatabaseSeeder>();
 
         // AutoMapper
         services.AddAutoMapper(cfg => cfg.AddProfile<MappingProfile>());

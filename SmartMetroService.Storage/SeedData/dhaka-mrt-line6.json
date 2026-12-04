@@ -1,0 +1,41 @@
+{
+  "settings": {
+    "unitFare": 5,
+    "minimumFare": 20
+  },
+  "stations": [
+    { "order": 1, "name": "Uttara North", "location": "Diabari, Uttara", "latitude": 23.86967, "longitude": 90.36763, "isActive": true },
+    { "order": 2, "name": "Uttara Center", "location": "Sonargaon Janapath, Uttara", "latitude": 23.85981, "longitude": 90.36516, "isActive": true },
+    { "order": 3, "name": "Uttara South", "location": "Rabindra Sarani, Uttara", "latitude": 23.84581, "longitude": 90.36311, "isActive": true },
+    { "order": 4, "name": "Pallabi", "location": "Pallabi, Mirpur", "latitude": 23.82615, "longitude": 90.36427, "isActive": true },
+    { "order": 5, "name": "Mirpur 11", "location": "Mirpur 11, Dhaka", "latitude": 23.81924, "longitude": 90.36527, "isActive": true },
+    { "order": 6, "name": "Mirpur 10", "location": "Mirpur 10, Dhaka", "latitude": 23.80813, "longitude": 90.36833, "isActive": true },
+    { "order": 7, "name": "Kazipara", "location": "Kazipara, Mirpur", "latitude": 23.79950, "longitude": 90.37190, "isActive": true },
+    { "order": 8, "name": "Shewrapara", "location": "Shewrapara, Mirpur", "latitude": 23.79095, "longitude": 90.37553, "isActive": true },
+    { "order": 9, "name": "Agargaon", "location": "Agargaon, Dhaka", "latitude": 23.77842, "longitude": 90.38015, "isActive": true },
+    { "order": 10, "name": "Bijoy Sarani", "location": "Bijoy Sarani, Dhaka", "latitude": 23.76634, "longitude": 90.38313, "isActive": true },
+    { "order": 11, "name": "Farmgate", "location": "Farmgate, Dhaka", "latitude": 23.75903, "longitude": 90.38635, "isActive": true },
+    { "order": 12, "name": "Karwan Bazar", "location": "Karwan Bazar, Dhaka", "latitude": 23.75154, "longitude": 90.39266, "isActive": true },
+    { "order": 13, "name": "Shahbag", "location": "Shahbag, Dhaka", "latitude": 23.73958, "longitude": 90.39601, "isActive": true },
+    { "order": 14, "name": "Dhaka University", "location": "Dhaka University, Dhaka", "latitude": 23.73142, "longitude": 90.39702, "isActive": true },
+    { "order": 15, "name": "Bangladesh Secretariat", "location": "Secretariat, Dhaka", "latitude": 23.73001, "longitude": 90.40787, "isActive": true },
+    { "order": 16, "name": "Motijheel", "location": "Motijheel, Dhaka", "latitude": 23.72743, "longitude": 90.42018, "isActive": true }
+  ],
+  "distances": [
+    { "from": "Uttara North", "to": "Uttara Center", "km": 1.17 },
+    { "from": "Uttara Center", "to": "Uttara South", "km": 1.48 },
+    { "from": "Uttara South", "to": "Pallabi", "km": 2.11 },
+    { "from": "Pallabi", "to": "Mirpur 11", "km": 0.71 },
+    { "from": "Mirpur 11", "to": "Mirpur 10", "km": 1.32 },
+    { "from": "Mirpur 10", "to": "Kazipara", "km": 0.99 },
+    { "from": "Kazipara", "to": "Shewrapara", "km": 1.08 },
+    { "from": "Shewrapara", "to": "Agargaon", "km": 1.48 },
+    { "from": "Agargaon", "to": "Bijoy Sarani", "km": 1.26 },
+    { "from": "Bijoy Sarani", "to": "Farmgate", "km": 1.18 },
+    { "from": "Farmgate", "to": "Karwan Bazar", "km": 1.23 },
+    { "from": "Karwan Bazar", "to": "Shahbag", "km": 1.47 },
+    { "from": "Shahbag", "to": "Dhaka University", "km": 0.85 },
+    { "from": "Dhaka University", "to": "Bangladesh Secretariat", "km": 1.28 },
+    { "from": "Bangladesh Secretariat", "to": "Motijheel", "km": 1.16 }
+  ]
+}

@@ -23,4 +23,8 @@
     <ProjectReference Include="..\SmartMetroService.Application\SmartMetroService.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="SeedData\dhaka-mrt-line6.json" LogicalName="SmartMetroService.Storage.SeedData.dhaka-mrt-line6.json" />
+  </ItemGroup>
+
 </Project>
