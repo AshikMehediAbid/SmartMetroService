@@ -114,6 +114,7 @@ public class StationAuthorizationTests : IClassFixture<WebApplicationFactory<Pro
         var stationDto = new StationCreationDto
         {
             StationName = "Test Station",
+            StationLocation = "Test Location",
             InsertAfter = 0
         };
 
