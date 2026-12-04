@@ -12,4 +12,4 @@ The current model links passengers to tickets, payments, wallet balances, RapidP
 
 Account registration creates an application user and uses email OTP verification. Sign-in issues an access token and refresh token cookie. Online payments are initiated through AamarPay and validated server-to-server before the application marks the payment paid and issues a ticket or credits wallet funds.
 
-These are observed flows, not a complete operating policy. Confirm business decisions for fare rounding, refunds, ticket expiry, fare caps, concurrent scans, RapidPass lifecycle, settlement/reconciliation, and account deletion before implementing them.
+These are observed flows, not a complete operating policy. Confirm business decisions for refunds, ticket expiry, fare caps, concurrent scans, RapidPass lifecycle, settlement/reconciliation, and account deletion before implementing them.

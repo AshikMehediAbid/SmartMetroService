@@ -26,4 +26,4 @@ Maintain metro stations and their ordered route distances, and provide fares bet
 - **AC4** Delete handles missing and referenced stations without corrupting route order.
 - **AC5** Fare lookup returns the selected-pair fare or the origin's available destination fares; missing stations return a defined empty/error response.
 
-Fare formula, same-station journeys, rounding, inactive stations, and route branching are **Confirm** decisions. Keep the existing source behavior until an accepted requirement resolves them.
+Fares are whole taka, rounded up to the next 10 after the minimum, in decimal ([ADR 0002](../../../docs/adr/0002-round-fares-up.md)). Fare formula, same-station journeys, inactive stations, and route branching are **Confirm** decisions. Keep the existing source behavior until an accepted requirement resolves them.
