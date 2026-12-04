@@ -52,8 +52,11 @@ dotnet ef database update --project SmartMetroService.Storage --startup-project 
 ```
 
 The fare calculation needs one `Settings` row and stations with
-distances; create them through the admin and station endpoints (an
-`Admin` token is needed for settings).
+distances. On first start against an empty, migrated database the app
+seeds them (Dhaka MRT Line 6, 5 Tk/km, minimum 20; see "Seed data" in
+`docs/context/data-model.md`), unless `Seeding:Enabled` is `false`. Use
+the admin and station endpoints only to change them (an `Admin` token is
+needed for settings).
 
 ## Start / stop
 

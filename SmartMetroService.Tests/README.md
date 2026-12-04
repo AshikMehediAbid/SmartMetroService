@@ -15,7 +15,7 @@ Fast, isolated tests for pure logic with no external dependencies:
 - No database access
 - No HTTP calls (mock external services via DI)
 - Run in < 100ms per test
-- Can run in parallel
+- Can run in parallel (but the assembly currently runs serially: see `TestParallelization.cs`, a stopgap for known gap G3)
 - No test dependencies or shared state
 
 **Example patterns:**

@@ -30,6 +30,8 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+await app.SeedDatabaseAsync();
+
 app.Run();
 
 public partial class Program { }
