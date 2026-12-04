@@ -28,8 +28,8 @@ that answers a question:
 3. `docs/context/invariants.md` (each invariant with its enforcement and
    status) and `docs/context/state-machines.md`.
 4. `docs/context/open-questions.md` — a change that quietly decides an
-   open question (fare rounding, expired tickets inside the gates,
-   RapidPass without exit) is a finding unless the issue settles it.
+   open question (expired tickets inside the gates, RapidPass without
+   exit) is a finding unless the issue settles it.
 5. `docs/contracts/` for a route the Angular client calls.
 
 `docs/context/known-gaps.md` lists where the code already breaks these
@@ -60,8 +60,9 @@ finding. An item you cannot verify is `not verified`, with the reason
   (`StationService.GetFare`, or the same calculation); a client-supplied
   amount is never used for a journey.
 - The calculation uses station order, `StationDistances` and
-  `Settings`, and its rounding is unchanged unless the issue settles
-  open question Q3.
+  `Settings`. Fares round up to the next 10 taka after the minimum, in
+  `decimal` (`FareCalculator`; `docs/adr/0002-round-fares-up.md`). A
+  diff that changes this rounding needs a new decision (an ADR).
 - From and to station exist and are distinct; inactive stations are
   handled as the issue says.
 

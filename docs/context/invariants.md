@@ -13,6 +13,7 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 | M4 | A wallet balance never goes negative. | balance checks before debit (wallet purchase, RapidPass exit), not atomic with the debit | 🔴 G10 |
 | M5 | A wallet debit is saved together with the ticket or journey it pays for; a credit together with the `Paid` payment it comes from. | RapidPass exit: one save ✅; wallet purchase and recharge: separate saves | 🔴 G10 |
 | M6 | Each user has at most one wallet and at most one RapidPass. | code paths create one if missing; no unique index on `UserWallets.UserId` or `RapidPasses.UserId` | 🔴 G10 |
+| M7 | A fare is whole taka: `ceil(max(UnitFare × distance, MinimumFare) / 10) × 10`, computed in `decimal` (ADR 0002). | `FareCalculator` (pure) used by `StationService.GetFare`; unit tests and chart/purchase integration tests | ✅ |
 
 ## Payments
 | # | Invariant | Enforcement | Status |

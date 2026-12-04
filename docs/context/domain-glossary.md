@@ -11,7 +11,7 @@ before building (`harness/playbooks/grilling.md`).
 | **Station order** | The position of a station on the line, 1..n. Fares, route checks and the station list all walk this order; the line is treated as a single straight line. | `Station.StationOrder` |
 | **Station distance** | The distance between two stations, stored per consecutive pair. A journey's distance is the sum of the pairs between its two stations. | `StationDistance` |
 | **Settings** | The one row of fare settings: `UnitFare` (taka per distance unit) and `MinimumFare`. | `Settings`, `api/admin/settings` |
-| **Fare** | What a journey between two stations costs, in whole taka: `max(UnitFare × distance, MinimumFare)` rounded to the nearest 10. Always computed on the server. | `StationService.GetFare`, `StationFareDto` |
+| **Fare** | What a journey between two stations costs, in whole taka: `max(UnitFare × distance, MinimumFare)` rounded up to the next 10 (ADR 0002). Always computed on the server. | `StationService.GetFare`, `StationFareDto` |
 | **Wallet** | A user's prepaid balance in BDT ("account balance"). Paid into by online recharge; paid out of by wallet ticket purchases and RapidPass journeys. | `UserWallet` |
 | **Ticket** (single-journey ticket) | A one-time QR ticket for a fixed from/to pair and fare, valid for 2 days. | `Ticket`, `TicketType.SingleJourney` |
 | **RapidPass** | A user's reusable QR (one per user, 1-day QR expiry, refreshable). Each trip is charged from the wallet at exit. Not a ticket row: a separate entity. | `RapidPass`, `TicketType.RapidPass` |

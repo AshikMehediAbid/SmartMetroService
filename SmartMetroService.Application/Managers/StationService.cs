@@ -1,5 +1,6 @@
 ﻿using AutoMapper;
 using SmartMetroService.Application.Exceptions;
+using SmartMetroService.Application.Fares;
 using SmartMetroService.Application.Interfaces.IManagers;
 using SmartMetroService.Application.Interfaces.IRepositories;
 using SmartMetroService.Application.Models;
@@ -232,7 +233,7 @@ public class StationService : IStationService
                 FromStation = fromStationData.StationName,
                 ToStation = toStationData.StationName,
                 Distance = Math.Round(fixedStationDistance, 2),
-                Fare = CalculateFare(settings.UnitFare, fixedStationDistance, settings.MinimumFare)
+                Fare = FareCalculator.Calculate(settings.UnitFare, fixedStationDistance, settings.MinimumFare)
             };
 
             stationFare.Add(fixedTwoStationFare);
@@ -286,7 +287,7 @@ public class StationService : IStationService
                 FromStation = fromStationData.StationName,
                 ToStation = station.StationName,
                 Distance = Math.Round(distance + cumsum, 2),
-                Fare = CalculateFare(settings.UnitFare, distance + cumsum, settings.MinimumFare)
+                Fare = FareCalculator.Calculate(settings.UnitFare, distance + cumsum, settings.MinimumFare)
             };
 
             stationFare.Add(upperFare);
@@ -309,7 +310,7 @@ public class StationService : IStationService
                 FromStation = fromStationData.StationName,
                 ToStation = station.StationName,
                 Distance = Math.Round(distance + cumsum, 2),
-                Fare = CalculateFare(settings.UnitFare, distance + cumsum, settings.MinimumFare)
+                Fare = FareCalculator.Calculate(settings.UnitFare, distance + cumsum, settings.MinimumFare)
             };
 
             stationFare.Add(upperFare);
@@ -318,15 +319,6 @@ public class StationService : IStationService
         }
 
         return stationFare;
-    }
-
-    private int CalculateFare(int unitFare, double distance, int minimumFare)
-    {
-        var fare = (Math.Max((unitFare * distance), minimumFare));
-
-        var roundupTo10 = (int)(Math.Round(fare / 10) * 10);
-
-        return roundupTo10;
     }
 
     private async Task<double> CalculateStationDistance(int stationId1, int stationId2)

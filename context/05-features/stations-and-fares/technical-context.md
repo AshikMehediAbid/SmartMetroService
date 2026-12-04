@@ -23,4 +23,4 @@ last_review: 2026-10-01
 
 ## Design notes
 
-Station order is contiguous and 1-based after update. Fare logic sums consecutive distances and applies settings via `CalculateFare`; inspect that helper and repositories for exact formula/rounding. `StationDistanceAndFareController` currently contains no actions. Avoid implementing in that placeholder without an agreed API design.
+Station order is contiguous and 1-based after update. Fare logic sums consecutive distances and applies settings through the pure `FareCalculator` (`SmartMetroService.Application`), which rounds up to the next 10 taka in `decimal` ([ADR 0002](../../../docs/adr/0002-round-fares-up.md)); `StationService.GetFare` uses it. `StationDistanceAndFareController` currently contains no actions. Avoid implementing in that placeholder without an agreed API design.

@@ -11,8 +11,9 @@ A journey's fare comes from `StationService.GetFare` (station order, `StationDis
 wallet recharge, which must be greater than zero and is still confirmed by AamarPay's validation. New money is
 `decimal` (`decimal(18,2)` in SQL Server) in BDT; never `float` or `double`.
 
-**Enforcement**: `domain-invariant-reviewer` on every fare, wallet or payment change. No test yet (fare calculation
-tests are a follow-up). Today's `int` fares and `double` wallet balance: known gap G6.
+**Enforcement**: `domain-invariant-reviewer` on every fare, wallet or payment change. Fare calculation has tests: rounding
+unit tests for `FareCalculator` (ADR 0002) and integration tests that check every seeded station pair against the
+official chart and a wallet purchase. Today's `int` fares and `double` wallet balance: known gap G6.
 
 ## 2. Wallet balance changes are atomic and never negative
 
