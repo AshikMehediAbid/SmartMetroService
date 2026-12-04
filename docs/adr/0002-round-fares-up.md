@@ -23,8 +23,8 @@ Examples: 20 → 20, 20.1 → 30, 24 → 30, 25 → 30, 30 → 30, 30.1 → 40.
 
 The rule is implemented in one pure function, `FareCalculator` in `SmartMetroService.Application`, which
 `StationService.GetFare` uses. Unit tests cover the boundaries, and integration tests check every seeded station pair
-against the official chart and a wallet purchase. Decimal arithmetic is required: a distance summed as `double`
-multiplied by the unit fare can give 30.000000001, which would round up a whole step.
+against the official chart and a wallet purchase. Decimal arithmetic is required: a distance summed as `double` can come out as e.g. 6.000000000000001 km, which at
+5 Tk/km would round up a whole step to 40; converting the distance to decimal (about 15 significant digits) drops that noise.
 
 This replaces the 2026-10-31 nearest-10 decision, which was never recorded.
 

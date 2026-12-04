@@ -67,7 +67,7 @@ For every new feature, ask in this order:
 
 4. **Edge cases worth covering** — for the feature shipped, list what isn't tested:
    - Empty/null inputs, boundary values, unknown station ids, the same station as from and to.
-   - Fare rounding midpoints, a balance exactly equal to the fare, `MinimumFare` vs distance fare.
+   - Fare rounding boundaries (an exact multiple of 10, and just above it), a balance exactly equal to the fare, `MinimumFare` vs distance fare.
    - Ticket expiry boundaries, wrong gate, a station outside the route.
    - Concurrent / racing scenarios where applicable.
 
