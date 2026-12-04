@@ -15,6 +15,6 @@ public class AdminRepository : Repository<Settings>, IAdminRepository
     {
         var settings = await _dbSet.FirstOrDefaultAsync();
 
-        return settings;
+        return settings ?? new Settings();
     }
 }
