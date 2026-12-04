@@ -10,4 +10,4 @@ Write an ADR for one of them when it is changed or challenged.
 
 | ADR | Decision |
 | --- | --- |
-| — | none yet |
+| [0002](./0002-round-fares-up.md) | Fares are whole taka, rounded up to the next 10 after the minimum (replaces the unrecorded nearest-10 decision of 2026-10-31). |

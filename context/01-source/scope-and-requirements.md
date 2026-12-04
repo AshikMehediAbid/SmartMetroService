@@ -20,7 +20,7 @@ last_review: 2026-10-01
 - A frontend application, passenger journey UX, or hardware gate/device protocol.
 - Production deployment topology, availability targets, retention policy, operational ownership, or regulatory requirements.
 - Whether RapidPass is a prepaid pass, a fare-account credential, or another product beyond the behavior encoded in current services.
-- Fare policy beyond the persisted settings and calculation implementation; discounts, caps, transfer rules, and rounding policy need confirmation.
+- Fare policy beyond the persisted settings and calculation implementation; discounts, caps, and transfer rules need confirmation.
 - Whether station CRUD and scanner endpoints are intentionally public, or protected at an upstream boundary.
 
 For new work, convert only explicitly agreed items into acceptance criteria. Preserve the existing API unless the requirement authorizes a contract change.

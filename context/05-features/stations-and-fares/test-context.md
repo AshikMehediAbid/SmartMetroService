@@ -8,7 +8,7 @@ last_review: 2026-10-01
 ---
 # Station and Fare Test Context
 
-No station/fare-specific tests were identified in the current test project.
+Fare tests now exist: `UnitTests/FareCalculatorTests` (rounding), `IntegrationTests/FareChartIntegrationTests` (every seeded pair against the official chart) and `IntegrationTests/WalletPurchaseFareTests`. Station CRUD tests are still to be written.
 
 | Criterion | Test expectation |
 | --- | --- |
@@ -18,4 +18,4 @@ No station/fare-specific tests were identified in the current test project.
 | AC4 | Missing station, referenced station, and subsequent order after deletion. |
 | AC5 | Pair fare and origin-to-destinations results; boundary/missing-station behavior. |
 
-Agree on fare formula, rounding, same-station behavior, and active-station policy before encoding those as expected values.
+The fare formula and rounding are decided ([ADR 0002](../../../docs/adr/0002-round-fares-up.md)). Agree on same-station behavior and active-station policy before encoding those as expected values.

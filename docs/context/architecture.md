@@ -55,9 +55,9 @@ action without an attribute is anonymous.
 ## Main flows
 
 **Fare lookup** (`StationService.GetFare`): find both stations, walk the station order between them summing the
-`StationDistances` of each consecutive pair, then `fare = max(UnitFare × distance, MinimumFare)` rounded to the nearest
-10 with `Math.Round` (banker's rounding; see open question Q3). With no destination it returns the fare to every other
-station.
+`StationDistances` of each consecutive pair, then `fare = max(UnitFare × distance, MinimumFare)` rounded up to the next 10 by the pure `FareCalculator`
+(`SmartMetroService.Application`), computed in `decimal` (ADR 0002). With no destination it returns the fare to every
+other station.
 
 **Buy a single-journey ticket with the wallet** (`POST api/payment`, `PaymentMethod.AccountBalance`):
 token e-mail must equal the body's `UserEmail` → fare from `GetFare` → balance check → wallet debit (saved) → ticket
