@@ -70,7 +70,9 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasIndex("StartAt");
 
-                    b.HasIndex("TicketId");
+                    b.HasIndex("TicketId")
+                        .IsUnique()
+                        .HasFilter("[TicketId] IS NOT NULL");
 
                     b.HasIndex("ToStationId");
 

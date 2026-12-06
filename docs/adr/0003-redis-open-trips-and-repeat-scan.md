@@ -29,7 +29,15 @@ against a repeat scan of the same id a few seconds after a successful one (passb
 ## Consequences
 - Accepted risk: two scans of the same RapidPass at two different entry gates at the same instant can both pass.
   `IDistributedCache` has no set-if-absent; closing this needs a Redis client with `SET NX`.
-- A missed exit blocks the RapidPass for up to a day until #58 decides the fine and the block-until-paid rule
-  (open question Q5).
+- Accepted risk: two simultaneous RapidPass EXIT scans can both pass and charge twice. The wallet has no
+  concurrency control (G10, #32). For one-time tickets the unique index on `Journeys.TicketId` makes the second
+  save fail.
+- Accepted risk: until scanner auth (#23), an anonymous entry scan of a copied RapidPass QR can block that pass for
+  up to a day. A missed exit does the same until #58 decides the fine and block-until-paid rule (Q5).
+- A cache failure after a committed save (the journey and debit) is logged as a warning and the scan still passes.
+  A failed open-trip write at a one-time entry happens before the save, so the ticket stays `Fresh`.
+- Cache keys: `{rapidPassId}` (RapidPass open trip), `ticket-entry:{ticketId}` (one-time open trip), and
+  `scan:{id}:{entry|exit}` (10 s repeat-scan marker).
 - One-time tickets now need Redis at entry. Their exit still works without it, through the fallback.
-- `Journeys` gains `TicketType` and an explicit `TicketId`; existing rows are backfilled to RapidPass.
+- `Journeys` gains `TicketType` and an explicit `TicketId`. Existing rows are backfilled to RapidPass (DB default 2),
+  and `TicketId` is unique where not null (`IX_Journeys_TicketId`).

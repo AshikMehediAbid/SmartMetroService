@@ -12,7 +12,7 @@ using SmartMetroService.Storage.Sql;
 namespace SmartMetroService.Storage.Migrations
 {
     [DbContext(typeof(MyApplicationDbContext))]
-    [Migration("20261206162121_Add_TicketType_To_Journey")]
+    [Migration("20261206165943_Add_TicketType_To_Journey")]
     partial class Add_TicketType_To_Journey
     {
         /// <inheritdoc />
@@ -73,7 +73,9 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasIndex("StartAt");
 
-                    b.HasIndex("TicketId");
+                    b.HasIndex("TicketId")
+                        .IsUnique()
+                        .HasFilter("[TicketId] IS NOT NULL");
 
                     b.HasIndex("ToStationId");
 

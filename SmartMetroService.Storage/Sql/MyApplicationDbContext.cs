@@ -120,6 +120,9 @@ public class MyApplicationDbContext : DbContext
 
         entity.HasIndex(x => x.RapidPassId);
 
+        // One journey per one-time ticket. The filter lets RapidPass journeys (TicketId NULL) repeat.
+        entity.HasIndex(x => x.TicketId).IsUnique().HasFilter("[TicketId] IS NOT NULL");
+
         entity.HasIndex(x => x.JourneyStatus);
 
         entity.HasIndex(x => x.StartAt);

@@ -114,7 +114,7 @@ public class ScannerService : IScannerService
                     AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1)
                 });
 
-            await MarkScannedAsync(rapidPassId, repeatScanGate);
+            await TryAfterSavedScanAsync("entry marker", () => MarkScannedAsync(rapidPassId, repeatScanGate));
 
             return;
         }
@@ -154,8 +154,8 @@ public class ScannerService : IScannerService
         wallet.Balance -= journey.Fare;
         await _unitOfWork.CompleteAsync();
 
-        await _cache.RemoveAsync(cacheKey);
-        await MarkScannedAsync(rapidPassId, repeatScanGate);
+        await TryAfterSavedScanAsync("open-trip removal", () => _cache.RemoveAsync(cacheKey));
+        await TryAfterSavedScanAsync("repeat-scan marker", () => MarkScannedAsync(rapidPassId, repeatScanGate));
     }
 
     private sealed class RapidPassJourneyCache
@@ -195,7 +195,7 @@ public class ScannerService : IScannerService
                 throw new Exception("This ticket is already expire. Use A new ticket");
             }
 
-            await MarkScannedAsync(ticketId, repeatScanGate);
+            await TryAfterSavedScanAsync("repeat-scan marker", () => MarkScannedAsync(ticketId, repeatScanGate));
         }
         catch (Exception ex)
         {
@@ -230,10 +230,7 @@ public class ScannerService : IScannerService
             throw new Exception($"Wrong Entry!! Your Starting point is {ticket.FromStation}");
         }
 
-        ticket.TicketStatus = TicketStatus.InUse;
-        ticket.UpdatedAt = DateTime.Now;
-        await _unitOfWork.CompleteAsync();
-
+        // The open trip is written before the ticket is saved InUse, so a cache failure leaves the ticket Fresh.
         var entry = new TicketEntryCache { StationId = stationId, EntryTime = DateTime.UtcNow };
         await _cache.SetStringAsync(
             TicketEntryKey(ticket.Id),
@@ -242,6 +239,10 @@ public class ScannerService : IScannerService
             {
                 AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1)
             });
+
+        ticket.TicketStatus = TicketStatus.InUse;
+        ticket.UpdatedAt = DateTime.Now;
+        await _unitOfWork.CompleteAsync();
     }
 
     private async Task HandleInUseTicket(Ticket ticket, int stationId, string gate)
@@ -303,7 +304,7 @@ public class ScannerService : IScannerService
         ticket.UpdatedAt = DateTime.Now;
         await _unitOfWork.CompleteAsync();
 
-        await _cache.RemoveAsync(TicketEntryKey(ticket.Id));
+        await TryAfterSavedScanAsync("open-trip removal", () => _cache.RemoveAsync(TicketEntryKey(ticket.Id)));
     }
 
     private async Task<TicketEntryCache?> GetTicketEntryAsync(Guid ticketId)
@@ -358,4 +359,18 @@ public class ScannerService : IScannerService
     }
 
     private static string RepeatScanKey(Guid id, string gate) => $"scan:{id}:{gate}";
+
+    // The journey is already saved when these run, so a cache failure is logged and the scan still passes.
+    // The log carries no ids and no QR content.
+    private async Task TryAfterSavedScanAsync(string operation, Func<Task> cacheCall)
+    {
+        try
+        {
+            await cacheCall();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Cache update after a saved scan failed ({Operation}, {ExceptionType}).", operation, ex.GetType().Name);
+        }
+    }
 }
