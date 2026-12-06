@@ -19,7 +19,7 @@ Commands run from the repo root (or the worktree root), in bash.
 | Redis | `docker run -d --name smartmetro-redis -p 6379:6379 redis:7` or any local Redis | 6379 |
 | API (`Development`) | `dotnet run --project SmartMetroService.Api` | http 5218, https 7246 |
 
-Redis is needed only for RapidPass scans. SMTP is needed for OTP
+Redis is needed for gate entry scans (RapidPass and single-journey). SMTP is needed for OTP
 e-mails (registration verification, password recovery); AamarPay
 sandbox credentials for online payments; Keycloak only for Keycloak
 tokens.

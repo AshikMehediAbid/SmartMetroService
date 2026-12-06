@@ -15,7 +15,7 @@ journeys and payments.
 | `Settings` | `Settings` | `Id` int | `UnitFare` int, `MinimumFare` int | one row expected |
 | `UserWallets` | `UserWallet` | `Id` uniqueidentifier | `UserId` **nvarchar** (the user's Guid as text), `Balance` **float** | none on `UserId` (G6, G10) |
 | `Tickets` | `Ticket` | `Id` uniqueidentifier | `UserId`, `FromStationId`, `ToStationId`, `Fare` int, `QRByte` varbinary, `TicketType`, `TicketStatus`, `ExpiryTime` | `UserId`, `TicketStatus`, `ExpiryTime`; station FKs no action |
-| `Journeys` | `Journey` | `Id` int | `UserId`, `RapidPassId`, `TicketId` (shadow FK), stations, `Fare` int, `StartAt`, `EndAt`, `JourneyStatus` | `UserId`, `RapidPassId`, `JourneyStatus`, `StartAt`; RapidPass FK restrict |
+| `Journeys` | `Journey` | `Id` int | `UserId`, `TicketType` int (1 SingleJourney, 2 RapidPass), `RapidPassId` (nullable), `TicketId` uniqueidentifier (nullable, explicit), stations, `Fare` int, `StartAt`, `EndAt`, `JourneyStatus` | `UserId`, `RapidPassId`, `JourneyStatus`, `StartAt`; RapidPass FK restrict; `TicketId` FK to `Tickets`; CHECK `CK_Journeys_TicketType_Id`: exactly one of `RapidPassId` / `TicketId` is set, matching `TicketType` |
 | `Payments` | `Payment` | `Id` int | `UserId`, `UserEmail`, `MerTxnId`, `PgTxnId`, `BankTrxId`, `Amount` decimal(18,2), `Currency`, `Status` nvarchar, `PaymentFor`, `TicketType`, `TicketGenerated`, `PaidAt` | **unique** `MerTxnId`; `UserId` |
 | `RapidPasses` | `RapidPass` | `Id` uniqueidentifier | `UserId`, `QRByte`, `ExpiryTime` | none on `UserId` (G10) |
 

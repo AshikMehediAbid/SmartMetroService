@@ -7,7 +7,7 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 ## Money and fares
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
-| M1 | A journey's fare is computed on the server from station order, station distances and `Settings`; a client-supplied amount is never used for a journey. | `PaymentService.CompletePaymentAsync` overwrites `Amount` for `SingleJourney`; `ScannerService` computes RapidPass fares | 🟡 |
+| M1 | A journey's fare is computed on the server from station order, station distances and `Settings`; a client-supplied amount is never used for a journey. | `PaymentService.CompletePaymentAsync` overwrites `Amount` for `SingleJourney`; `ScannerService` computes RapidPass fares; a single-journey exit takes `Ticket.Fare` | 🟡 |
 | M2 | A wallet recharge amount is greater than zero. | `PaymentService.CompletePaymentAsync`, `WalletService.IncreaseWalletBalanceAsync` | 🟡 |
 | M3 | Money is exact: `decimal` in code, `decimal(18,2)` in SQL Server, BDT. | `Payment.Amount` only; fares are `int`, wallet balance is `double` | 🔴 G6 |
 | M4 | A wallet balance never goes negative. | balance checks before debit (wallet purchase, RapidPass exit), not atomic with the debit | 🔴 G10 |
@@ -26,11 +26,12 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 ## Tickets, RapidPass, scanning
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
-| T1 | A single-journey ticket is accepted at most once for entry and once for exit; `Used` and `Expired` are terminal. | `ScannerService` status checks | 🟡 |
+| T1 | A single-journey ticket is accepted at most once for entry and once for exit; `Used` and `Expired` are terminal; a journey is recorded once, at exit, in the same save as `Used`. | `ScannerService` status checks and repeat-scan rule (10 s, ADR 0003); one save at exit; scanner integration tests | ✅ |
 | T2 | Entry and exit are accepted only at stations between the ticket's from and to station. | `ScannerService` station-order checks | 🟡 |
-| T3 | A RapidPass exit is charged only with a recorded entry, and charges the fare between entry and exit stations. | Redis entry check + `GetFare` | 🟡 |
+| T3 | A RapidPass exit is charged only with a recorded entry, and charges the fare between entry and exit stations; a second RapidPass entry is rejected until its exit. | Redis entry check (`ScannerService`) + `GetFare`; repeat-scan rule; scanner integration tests | ✅ |
 | T4 | A QR payload carries only id, expiry and type, encrypted; a forged or altered QR is rejected. | AES encryption; no integrity check (MAC), fixed IV | 🔴 G12 |
 | T5 | Ticket expiry is compared in one time base. | creation uses local time, the list endpoint compares with UTC | 🔴 G8 |
+| T6 | Each journey has exactly one of `RapidPassId` / `TicketId`, matching its `TicketType`. | `CK_Journeys_TicketType_Id` CHECK constraint + tests | ✅ |
 
 ## Identity and ownership
 | # | Invariant | Enforcement | Status |

@@ -36,7 +36,7 @@ scanning, and online payment through AamarPay in BDT. The client is an Angular a
 ```text
 Angular app  ──Bearer JWT───────────┐
 Gate scanner ──QR payload───────────┼──> Api (controllers) ──> Application (managers) ──> Storage (EF Core) ──> SQL Server
-AamarPay     ──success/fail/cancel──┘                                  ├──> Redis (RapidPass entry state)
+AamarPay     ──success/fail/cancel──┘                                  ├──> Redis (open-trip entry state)
                                                                        └──> AamarPay API, SMTP (OTP e-mail)
 ```
 
@@ -112,8 +112,9 @@ unrelated issue: each gap gets its own issue. A reviewer reports a gap only when
   to the `Keycloak` scheme (roles from `realm_access.roles`), anything else to `SmartMetroJwt` (our HS256 token,
   3-minute lifetime, refresh token in an HttpOnly cookie). Both put the e-mail in `ClaimTypes.Email` and roles in
   `ClaimTypes.Role`.
-- **Redis is required for RapidPass scans.** The entry scan is stored in Redis for one day under the RapidPass id;
-  the exit scan reads it. Without Redis the RapidPass flow fails; single-journey tickets do not need it.
+- **Redis is required for gate entry scans.** The entry scan of a RapidPass or a single-journey ticket is stored in
+  Redis for one day under its id; the exit scan reads it. Without Redis entry scans fail. A single-journey exit with no
+  cached entry still works, through a fallback (ADR 0003).
 - **Hand-written migrations are invisible to EF.** `20260902000000_Add_Payments.cs` and
   `20260916120000_Add_RapidPass_ForeignKey_To_Journey.cs` have no Designer file and no `[Migration]` attribute, so
   `dotnet ef` ignores them (known gap G9). Generate migrations with `dotnet ef migrations add`; never hand-write one.
@@ -269,6 +270,8 @@ Server: `.github/workflows/ci.yml` runs `scripts/ci.sh --build-only` on every PR
   never accepted twice.
 - RapidPass: the entry scan stores the entry station in Redis; the exit scan computes the fare, records a `Journey`
   and debits the wallet in one save.
+- Every exit records a `Journey` with its ticket type and id; a RapidPass is not accepted at an entry gate again until
+  its exit; a repeat scan within 10 s of a successful one is rejected (ADR 0003).
 
 ### Data and migrations
 - The schema is EF Core code-first. Migrations live in `SmartMetroService.Storage/Migrations` and are generated with
