@@ -51,6 +51,9 @@ namespace SmartMetroService.Storage.Migrations
                     b.Property<Guid?>("TicketId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("TicketType")
+                        .HasColumnType("int");
+
                     b.Property<int>("ToStationId")
                         .HasColumnType("int");
 
@@ -73,7 +76,10 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("Journeys");
+                    b.ToTable("Journeys", t =>
+                        {
+                            t.HasCheckConstraint("CK_Journeys_TicketType_Id", "([TicketType] = 2 AND [RapidPassId] IS NOT NULL AND [TicketId] IS NULL) OR ([TicketType] = 1 AND [TicketId] IS NOT NULL AND [RapidPassId] IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.Payment", b =>

@@ -88,6 +88,17 @@ public class MyApplicationDbContext : DbContext
         entity.Property(x => x.JourneyStatus)
             .IsRequired();
 
+        entity.Property(x => x.TicketType)
+            .IsRequired();
+
+        entity.HasOne(x => x.Ticket)
+            .WithMany(x => x.Journeys)
+            .HasForeignKey(x => x.TicketId);
+
+        entity.ToTable(t => t.HasCheckConstraint(
+            "CK_Journeys_TicketType_Id",
+            "([TicketType] = 2 AND [RapidPassId] IS NOT NULL AND [TicketId] IS NULL) OR ([TicketType] = 1 AND [TicketId] IS NOT NULL AND [RapidPassId] IS NULL)"));
+
         entity.HasOne(x => x.RapidPass)
             .WithMany()
             .HasForeignKey(x => x.RapidPassId)

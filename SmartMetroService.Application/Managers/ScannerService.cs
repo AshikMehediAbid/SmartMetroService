@@ -4,16 +4,20 @@ using SmartMetroService.Application.Interfaces.IRepositories;
 using SmartMetroService.Application.Models;
 using SmartMetroService.Domain.Entities;
 using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
 namespace SmartMetroService.Application.Managers;
 
 public class ScannerService : IScannerService
 {
+    private static readonly TimeSpan RepeatScanWindow = TimeSpan.FromSeconds(10);
+
     private readonly IEncryptionService _encryptionService;
     private readonly ITicketService _ticketService;
     private readonly IStationService _stationService;
     private readonly IDistributedCache _cache;
+    private readonly ILogger<ScannerService> _logger;
 
     private readonly IUnitOfWork _unitOfWork;
 
@@ -22,13 +26,15 @@ public class ScannerService : IScannerService
         ITicketService ticketService,
         IStationService stationService,
         IDistributedCache cache,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        ILogger<ScannerService> logger)
     {
         _encryptionService = encryptionService;
         _ticketService = ticketService;
         _stationService = stationService;
         _cache = cache;
         _unitOfWork = unitOfWork;
+        _logger = logger;
     }
 
     public async Task ValidateQrData(QrCodeRequest qrCodeRequest)
@@ -65,6 +71,9 @@ public class ScannerService : IScannerService
     private async Task HandleRapidPassJourney(QrPayload qrPayload, QrCodeRequest qrCodeRequest)
     {
         var rapidPassId = Guid.Parse(qrPayload.TicketId);
+        var repeatScanGate = RepeatScanGateOf(qrCodeRequest.Gate);
+        await RejectRepeatScanAsync(rapidPassId, repeatScanGate);
+
         var rapidPass = await _unitOfWork.RapidPassRepository.GetByIdAsync(rapidPassId);
 
         if (rapidPass is null)
@@ -87,6 +96,9 @@ public class ScannerService : IScannerService
 
         if (gate.Equals("Entry", StringComparison.OrdinalIgnoreCase))
         {
+            if (await _cache.GetStringAsync(cacheKey) is not null)
+                throw new ValidationException("Already inside. Please scan at the exit gate.");
+
             var entryData = new RapidPassJourneyCache
             {
                 StationId = qrCodeRequest.StationId,
@@ -101,6 +113,8 @@ public class ScannerService : IScannerService
                 {
                     AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1)
                 });
+
+            await MarkScannedAsync(rapidPassId, repeatScanGate);
 
             return;
         }
@@ -126,6 +140,7 @@ public class ScannerService : IScannerService
         var journey = new Journey
         {
             UserId = rapidPass.UserId,
+            TicketType = TicketType.RapidPass,
             RapidPassId = rapidPass.Id,
             FromStationId = entry.StationId,
             ToStationId = qrCodeRequest.StationId,
@@ -140,6 +155,7 @@ public class ScannerService : IScannerService
         await _unitOfWork.CompleteAsync();
 
         await _cache.RemoveAsync(cacheKey);
+        await MarkScannedAsync(rapidPassId, repeatScanGate);
     }
 
     private sealed class RapidPassJourneyCache
@@ -153,7 +169,11 @@ public class ScannerService : IScannerService
     {
         try
         {
-            Ticket ticket = await _ticketService.GetTicketByIdAsync(Guid.Parse(qrPayload.TicketId));
+            var ticketId = Guid.Parse(qrPayload.TicketId);
+            var repeatScanGate = RepeatScanGateOf(qrCodeRequest.Gate);
+            await RejectRepeatScanAsync(ticketId, repeatScanGate);
+
+            Ticket ticket = await _ticketService.GetTicketByIdAsync(ticketId);
 
             if (ticket.TicketStatus == TicketStatus.Fresh)
             {
@@ -174,6 +194,8 @@ public class ScannerService : IScannerService
             {
                 throw new Exception("This ticket is already expire. Use A new ticket");
             }
+
+            await MarkScannedAsync(ticketId, repeatScanGate);
         }
         catch (Exception ex)
         {
@@ -212,6 +234,14 @@ public class ScannerService : IScannerService
         ticket.UpdatedAt = DateTime.Now;
         await _unitOfWork.CompleteAsync();
 
+        var entry = new TicketEntryCache { StationId = stationId, EntryTime = DateTime.UtcNow };
+        await _cache.SetStringAsync(
+            TicketEntryKey(ticket.Id),
+            JsonSerializer.Serialize(entry),
+            new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1)
+            });
     }
 
     private async Task HandleInUseTicket(Ticket ticket, int stationId, string gate)
@@ -240,9 +270,92 @@ public class ScannerService : IScannerService
             throw new Exception($"Wrong Exit!! Your Exit point is {ticket.ToStation}");
         }
 
+        var cachedEntry = await GetTicketEntryAsync(ticket.Id);
+
+        int fromStationId;
+        DateTime startAt;
+        if (cachedEntry is not null)
+        {
+            fromStationId = cachedEntry.StationId;
+            startAt = cachedEntry.EntryTime;
+        }
+        else
+        {
+            _logger.LogWarning("One-time ticket exit with no cached entry. Journey uses the ticket's from-station and last update time.");
+            fromStationId = ticket.FromStationId ?? stationId;
+            startAt = ticket.UpdatedAt.ToUniversalTime();
+        }
+
+        await _unitOfWork.JourneyRepository.AddAsync(new Journey
+        {
+            UserId = ticket.UserId,
+            TicketType = TicketType.SingleJourney,
+            TicketId = ticket.Id,
+            FromStationId = fromStationId,
+            ToStationId = stationId,
+            Fare = ticket.Fare,
+            StartAt = startAt,
+            EndAt = DateTime.UtcNow,
+            JourneyStatus = JourneyStatus.Complete
+        });
+
         ticket.TicketStatus = TicketStatus.Used;
         ticket.UpdatedAt = DateTime.Now;
         await _unitOfWork.CompleteAsync();
 
+        await _cache.RemoveAsync(TicketEntryKey(ticket.Id));
     }
+
+    private async Task<TicketEntryCache?> GetTicketEntryAsync(Guid ticketId)
+    {
+        var cached = await _cache.GetStringAsync(TicketEntryKey(ticketId));
+
+        return cached is null ? null : JsonSerializer.Deserialize<TicketEntryCache>(cached);
+    }
+
+    private static string TicketEntryKey(Guid ticketId) => $"ticket-entry:{ticketId}";
+
+    private sealed class TicketEntryCache
+    {
+        public int StationId { get; set; }
+        public DateTime EntryTime { get; set; }
+    }
+
+    private static string? RepeatScanGateOf(string gate)
+    {
+        var normalized = gate.Trim();
+
+        if (normalized.Equals("Entry", StringComparison.OrdinalIgnoreCase))
+            return "entry";
+
+        if (normalized.Equals("Exit", StringComparison.OrdinalIgnoreCase))
+            return "exit";
+
+        return null;
+    }
+
+    private async Task RejectRepeatScanAsync(Guid id, string? gate)
+    {
+        if (gate is null)
+            return;
+
+        if (await _cache.GetStringAsync(RepeatScanKey(id, gate)) is not null)
+            throw new ValidationException("Already scanned. Please pass through.");
+    }
+
+    private Task MarkScannedAsync(Guid id, string? gate)
+    {
+        if (gate is null)
+            return Task.CompletedTask;
+
+        return _cache.SetStringAsync(
+            RepeatScanKey(id, gate),
+            "1",
+            new DistributedCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = RepeatScanWindow
+            });
+    }
+
+    private static string RepeatScanKey(Guid id, string gate) => $"scan:{id}:{gate}";
 }
