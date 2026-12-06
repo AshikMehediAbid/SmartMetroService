@@ -73,11 +73,15 @@ AamarPay later posts the browser back to `api/payment/success|fail|cancel` with 
 
 **Scan a QR at a gate** (`POST api/scanner/qr-data`, anonymous): decrypt the payload (AES, key and IV from
 `EncryptionKey`), then by `QrType`:
-- `SingleJourney`: `Fresh` + entry gate inside the ticket's route → `InUse`; `InUse` + exit gate inside the route →
-  `Used`; expired, used or wrong gate → error.
-- `RapidPass`: wallet balance ≥ `MinimumFare` required. Entry → store `{StationId, EntryTime}` in Redis under the
-  RapidPass id for one day. Exit → read the entry, compute the fare, require balance ≥ fare, add a `Journey`
-  (`Complete`), debit the wallet (one save), remove the Redis key.
+- `SingleJourney`: `Fresh` + entry gate inside the ticket's route → `InUse`, and `{StationId, EntryTime}` is stored in
+  Redis under the ticket id for one day; `InUse` + exit gate inside the route → `Used`, and one `Journey` is saved in
+  the same save (entry from Redis; if the entry is missing, the purchased from-station and `UpdatedAt` in UTC, with a
+  warning); expired, used or wrong gate → error.
+- `RapidPass`: wallet balance ≥ `MinimumFare` required. Entry → if an entry is cached, rejected ("Already inside");
+  otherwise store `{StationId, EntryTime}` in Redis under the RapidPass id for one day. Exit → read the entry, compute
+  the fare, require balance ≥ fare, add a `Journey` (`Complete`), debit the wallet (one save), remove the Redis key.
+- Both ticket types: a repeat scan of the same id at the same gate type within 10 s of a successful scan is rejected
+  (400, "Already scanned"); a failed scan sets no marker (ADR 0003).
 
 **RapidPass** (`GET/PUT api/tickets/rapidpass`): one per user, created on first request; the QR is regenerated with a
 1-day expiry when expired (GET) or on demand (PUT).
