@@ -26,7 +26,7 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 ## Tickets, RapidPass, scanning
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
-| T1 | A single-journey ticket is accepted at most once for entry and once for exit; `Used` and `Expired` are terminal; a journey is recorded once, at exit, in the same save as `Used`. | `ScannerService` status checks and repeat-scan rule (10 s, ADR 0003); one save at exit; unique filtered index on `Journeys.TicketId` (T7); scanner integration tests | ✅ |
+| T1 | A single-journey ticket is accepted at most once for entry and once for exit; `Used` and `Expired` are terminal; a journey is recorded once, at exit, in the same save as `Used`. | `ScannerService` status checks and repeat-scan rule (10 s, ADR 0003); one save at exit; unique filtered index on `Journeys.TicketId` (T7); scanner integration tests. Not under two simultaneous entry scans of a `Fresh` ticket (no concurrency token on `Ticket`, ADR 0003). | 🟡 |
 | T2 | Entry and exit are accepted only at stations between the ticket's from and to station. | `ScannerService` station-order checks | 🟡 |
 | T3 | A RapidPass exit is charged only with a recorded entry, and charges the fare between entry and exit stations; a second RapidPass entry is rejected until its exit. | Redis entry check (`ScannerService`) + `GetFare`; repeat-scan rule; scanner integration tests. Not under concurrent exit scans (ADR 0003, G10) | 🟡 |
 | T4 | A QR payload carries only id, expiry and type, encrypted; a forged or altered QR is rejected. | AES encryption; no integrity check (MAC), fixed IV | 🔴 G12 |
