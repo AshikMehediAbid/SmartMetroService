@@ -4,6 +4,8 @@ public class Journey
 {
     public int Id { get; set; }
     public Guid UserId { get; set; }
+    public TicketType TicketType { get; set; }
+    public Guid? TicketId { get; set; }
     public Guid? RapidPassId { get; set; }
 
     public int FromStationId { get; set; }
