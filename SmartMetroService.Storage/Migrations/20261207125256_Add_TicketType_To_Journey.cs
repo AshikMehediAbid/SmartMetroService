@@ -22,6 +22,13 @@ namespace SmartMetroService.Storage.Migrations
                 defaultValue: 2);
 
             migrationBuilder.CreateIndex(
+                name: "IX_Journeys_RapidPassId_Open",
+                table: "Journeys",
+                column: "RapidPassId",
+                unique: true,
+                filter: "[RapidPassId] IS NOT NULL AND [JourneyStatus] = 2");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Journeys_TicketId",
                 table: "Journeys",
                 column: "TicketId",
@@ -37,6 +44,10 @@ namespace SmartMetroService.Storage.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropIndex(
+                name: "IX_Journeys_RapidPassId_Open",
+                table: "Journeys");
+
             migrationBuilder.DropIndex(
                 name: "IX_Journeys_TicketId",
                 table: "Journeys");
