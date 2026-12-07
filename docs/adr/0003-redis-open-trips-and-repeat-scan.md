@@ -1,5 +1,5 @@
 # 0003. Redis holds the open trip for both ticket types; repeat scans are rejected
-- Status: accepted
+- Status: Superseded by [0004](./0004-open-trips-in-sql-server.md)
 - Date: 2026-12-06
 - Issue: #56
 
