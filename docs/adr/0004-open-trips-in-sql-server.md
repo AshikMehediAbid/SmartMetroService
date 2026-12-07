@@ -35,6 +35,6 @@ entry was refused for 24 h. The scanner could not clear the key.
 ## Consequences
 - The database enforces one open trip per pass and one journey per one-time ticket, and debits a trip's fare once.
 - Redis is optional for correctness; losing it only loses the 10 s repeat guard.
-- A missed exit blocks its pass indefinitely until #58. Each entry adds one insert; `GetFare` cost is a separate issue.
+- A missed exit blocks its pass indefinitely until #58. Each entry adds one insert; `GetFare` cost is #59.
 - Accepted risk: an anonymous entry scan of a copied RapidPass QR opens a trip that blocks the pass until an exit or
   #58 (scanner auth, #23).
