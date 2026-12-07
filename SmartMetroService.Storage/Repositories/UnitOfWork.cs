@@ -1,4 +1,7 @@
-﻿using SmartMetroService.Application.Interfaces.IRepositories;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using SmartMetroService.Application.Exceptions;
+using SmartMetroService.Application.Interfaces.IRepositories;
 using SmartMetroService.Storage.Sql;
 
 namespace SmartMetroService.Storage.Repositories;
@@ -50,10 +53,28 @@ public class UnitOfWork : IUnitOfWork
 
     public async Task<int> CompleteAsync()
     {
-        var result = await _db.SaveChangesAsync();
-
-        return result;
+        try
+        {
+            return await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (IsOpenTripUniqueViolation(ex))
+        {
+            throw new JourneyConflictException(ex);
+        }
     }
+
+    public async Task<IUnitOfWorkTransaction> BeginTransactionAsync()
+    {
+        var transaction = await _db.Database.BeginTransactionAsync();
+
+        return new UnitOfWorkTransaction(transaction);
+    }
+
+    // 2601 and 2627 are SQL Server's unique-index and unique-constraint violations. Only the journey indexes
+    // (IX_Journeys_RapidPassId_Open, IX_Journeys_TicketId) are translated; any other violation is left alone.
+    private static bool IsOpenTripUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is SqlException { Number: 2601 or 2627 } sql
+        && sql.Message.Contains("IX_Journeys_", StringComparison.Ordinal);
 
     public void Dispose()
     {

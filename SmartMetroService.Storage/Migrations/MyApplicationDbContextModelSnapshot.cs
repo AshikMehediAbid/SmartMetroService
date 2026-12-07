@@ -78,6 +78,10 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasIndex("UserId");
 
+                    b.HasIndex(new[] { "RapidPassId" }, "IX_Journeys_RapidPassId_Open")
+                        .IsUnique()
+                        .HasFilter("[RapidPassId] IS NOT NULL AND [JourneyStatus] = 2");
+
                     b.ToTable("Journeys", t =>
                         {
                             t.HasCheckConstraint("CK_Journeys_TicketType_Id", "([TicketType] = 2 AND [RapidPassId] IS NOT NULL AND [TicketId] IS NULL) OR ([TicketType] = 1 AND [TicketId] IS NOT NULL AND [RapidPassId] IS NULL)");

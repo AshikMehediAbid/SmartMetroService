@@ -13,6 +13,13 @@ public class ScannerService : IScannerService
 {
     private static readonly TimeSpan RepeatScanWindow = TimeSpan.FromSeconds(10);
 
+    private const string RepeatScanMessage = "Already scanned. Please pass through.";
+    private const string AlreadyInsideMessage = "Already inside. Please scan at the exit gate.";
+    private const string NoActiveRapidPassMessage = "No active journey found for this rapid pass";
+    private const string NoActiveTicketMessage = "No active journey found for this ticket";
+    private const string InsufficientBalanceMessage = "Insufficient Balance. Please recharge your wallet. Thank You!";
+    private const string TicketExitGateMessage = "Scan your Qr ticket in the Exit Gate. Thank you";
+
     private readonly IEncryptionService _encryptionService;
     private readonly ITicketService _ticketService;
     private readonly IStationService _stationService;
@@ -68,6 +75,7 @@ public class ScannerService : IScannerService
 
     }
 
+    // The open trip lives in Journeys (InProgress). The filtered unique index allows only one per RapidPass.
     private async Task HandleRapidPassJourney(QrPayload qrPayload, QrCodeRequest qrCodeRequest)
     {
         var rapidPassId = Guid.Parse(qrPayload.TicketId);
@@ -84,85 +92,85 @@ public class ScannerService : IScannerService
         if (wallet is null)
             throw new Exception("Wallet not found");
 
-        var balance = wallet.Balance;
-
         var settings = await _unitOfWork.AdminRepository.GetSettingsAsync();
 
-        if (balance < settings.MinimumFare)
-            throw new Exception("Insufficient Balance. Please recharge your wallet. Thank You!");
+        if (wallet.Balance < settings.MinimumFare)
+            throw new Exception(InsufficientBalanceMessage);
 
-        var cacheKey = rapidPassId.ToString();
         var gate = qrCodeRequest.Gate.Trim();
 
         if (gate.Equals("Entry", StringComparison.OrdinalIgnoreCase))
         {
-            if (await _cache.GetStringAsync(cacheKey) is not null)
-                throw new ValidationException("Already inside. Please scan at the exit gate.");
-
-            var entryData = new RapidPassJourneyCache
-            {
-                StationId = qrCodeRequest.StationId,
-                EntryTime = DateTime.UtcNow,
-                Gate = gate
-            };
-
-            await _cache.SetStringAsync(
-                cacheKey,
-                JsonSerializer.Serialize(entryData),
-                new DistributedCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1)
-                });
-
-            await TryAfterSavedScanAsync("entry marker", () => MarkScannedAsync(rapidPassId, repeatScanGate));
-
-            return;
+            await OpenRapidPassJourneyAsync(rapidPass, qrCodeRequest.StationId);
+        }
+        else if (gate.Equals("Exit", StringComparison.OrdinalIgnoreCase))
+        {
+            await CloseRapidPassJourneyAsync(rapidPass, wallet.Id, qrCodeRequest.StationId);
+        }
+        else
+        {
+            throw new Exception("Invalid gate");
         }
 
-        if (!gate.Equals("Exit", StringComparison.OrdinalIgnoreCase))
-            throw new Exception("Invalid gate");
+        await TryMarkScannedAsync(rapidPassId, repeatScanGate);
+    }
 
-        var cachedJourney = await _cache.GetStringAsync(cacheKey);
-        if (cachedJourney is null)
-            throw new Exception("No active journey found for this rapid pass");
+    private async Task OpenRapidPassJourneyAsync(RapidPass rapidPass, int stationId)
+    {
+        if (await _unitOfWork.JourneyRepository.GetOpenJourneyForRapidPassAsync(rapidPass.Id) is not null)
+            throw new ValidationException(AlreadyInsideMessage);
 
-        var entry = JsonSerializer.Deserialize<RapidPassJourneyCache>(cachedJourney);
-        if (entry is null || !entry.Gate.Equals("Entry", StringComparison.OrdinalIgnoreCase))
-            throw new Exception("Invalid rapid pass journey data");
-
-        var fare = await _stationService.GetFare(entry.StationId, qrCodeRequest.StationId);
-        if (fare is null || fare.Count == 0)
-            throw new Exception("Unable to calculate journey fare");
-
-        if (fare[0].Fare > balance)
-            throw new Exception("Insufficient Balance. Please recharge your wallet. Thank You!");
-
-        var journey = new Journey
+        // ToStationId is required; it holds the entry station until the exit overwrites it.
+        await _unitOfWork.JourneyRepository.AddAsync(new Journey
         {
             UserId = rapidPass.UserId,
             TicketType = TicketType.RapidPass,
             RapidPassId = rapidPass.Id,
-            FromStationId = entry.StationId,
-            ToStationId = qrCodeRequest.StationId,
-            Fare = fare[0].Fare,
-            StartAt = entry.EntryTime,
-            EndAt = DateTime.UtcNow,
-            JourneyStatus = JourneyStatus.Complete
-        };
+            FromStationId = stationId,
+            ToStationId = stationId,
+            Fare = 0,
+            StartAt = DateTime.UtcNow,
+            EndAt = null,
+            JourneyStatus = JourneyStatus.InProgress
+        });
 
-        await _unitOfWork.JourneyRepository.AddAsync(journey);
-        wallet.Balance -= journey.Fare;
-        await _unitOfWork.CompleteAsync();
-
-        await TryAfterSavedScanAsync("open-trip removal", () => _cache.RemoveAsync(cacheKey));
-        await TryAfterSavedScanAsync("repeat-scan marker", () => MarkScannedAsync(rapidPassId, repeatScanGate));
+        await SaveOpenTripAsync(AlreadyInsideMessage);
     }
 
-    private sealed class RapidPassJourneyCache
+    // The fare is computed on the server, then the close and the debit are saved in one transaction.
+    // A failed debit rolls the close back, so the trip stays open.
+    private async Task CloseRapidPassJourneyAsync(RapidPass rapidPass, Guid walletId, int stationId)
     {
-        public int StationId { get; set; }
-        public DateTime EntryTime { get; set; }
-        public string Gate { get; set; } = string.Empty;
+        var open = await _unitOfWork.JourneyRepository.GetOpenJourneyForRapidPassAsync(rapidPass.Id)
+            ?? throw new ValidationException(NoActiveRapidPassMessage);
+
+        var fare = await FareBetweenAsync(open.FromStationId, stationId);
+
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
+
+        if (await _unitOfWork.JourneyRepository.CloseOpenJourneyAsync(open.Id, stationId, fare, DateTime.UtcNow) == 0)
+        {
+            await transaction.RollbackAsync();
+            throw new ValidationException(RepeatScanMessage);
+        }
+
+        if (await _unitOfWork.WalletRepository.TryDebitAsync(walletId, fare) == 0)
+        {
+            await transaction.RollbackAsync();
+            throw new ValidationException(InsufficientBalanceMessage);
+        }
+
+        await transaction.CommitAsync();
+    }
+
+    private async Task<int> FareBetweenAsync(int fromStationId, int toStationId)
+    {
+        var fare = await _stationService.GetFare(fromStationId, toStationId);
+
+        if (fare is null || fare.Count == 0)
+            throw new Exception("Unable to calculate journey fare");
+
+        return fare[0].Fare;
     }
 
     private async Task HandleSingleJourneyTicket(QrPayload qrPayload, QrCodeRequest qrCodeRequest)
@@ -195,7 +203,7 @@ public class ScannerService : IScannerService
                 throw new Exception("This ticket is already expire. Use A new ticket");
             }
 
-            await TryAfterSavedScanAsync("repeat-scan marker", () => MarkScannedAsync(ticketId, repeatScanGate));
+            await TryMarkScannedAsync(ticketId, repeatScanGate);
         }
         catch (Exception ex)
         {
@@ -230,19 +238,23 @@ public class ScannerService : IScannerService
             throw new Exception($"Wrong Entry!! Your Starting point is {ticket.FromStation}");
         }
 
-        // The open trip is written before the ticket is saved InUse, so a cache failure leaves the ticket Fresh.
-        var entry = new TicketEntryCache { StationId = stationId, EntryTime = DateTime.UtcNow };
-        await _cache.SetStringAsync(
-            TicketEntryKey(ticket.Id),
-            JsonSerializer.Serialize(entry),
-            new DistributedCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1)
-            });
+        // The open trip and the InUse status are saved together, so a second concurrent entry changes nothing.
+        await _unitOfWork.JourneyRepository.AddAsync(new Journey
+        {
+            UserId = ticket.UserId,
+            TicketType = TicketType.SingleJourney,
+            TicketId = ticket.Id,
+            FromStationId = stationId,
+            ToStationId = stationId,
+            Fare = ticket.Fare,
+            StartAt = DateTime.UtcNow,
+            EndAt = null,
+            JourneyStatus = JourneyStatus.InProgress
+        });
 
         ticket.TicketStatus = TicketStatus.InUse;
         ticket.UpdatedAt = DateTime.Now;
-        await _unitOfWork.CompleteAsync();
+        await SaveOpenTripAsync(TicketExitGateMessage);
     }
 
     private async Task HandleInUseTicket(Ticket ticket, int stationId, string gate)
@@ -271,55 +283,38 @@ public class ScannerService : IScannerService
             throw new Exception($"Wrong Exit!! Your Exit point is {ticket.ToStation}");
         }
 
-        var cachedEntry = await GetTicketEntryAsync(ticket.Id);
+        var open = await _unitOfWork.JourneyRepository.GetOpenJourneyForTicketAsync(ticket.Id)
+            ?? throw new ValidationException(NoActiveTicketMessage);
 
-        int fromStationId;
-        DateTime startAt;
-        if (cachedEntry is not null)
+        // The journey is completed and the ticket marked Used in one transaction; a lost race rolls both back.
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
+
+        if (await _unitOfWork.JourneyRepository.CloseOpenJourneyAsync(open.Id, stationId, open.Fare, DateTime.UtcNow) == 0)
         {
-            fromStationId = cachedEntry.StationId;
-            startAt = cachedEntry.EntryTime;
-        }
-        else
-        {
-            _logger.LogWarning("One-time ticket exit with no cached entry. Journey uses the ticket's from-station and last update time.");
-            fromStationId = ticket.FromStationId ?? stationId;
-            startAt = ticket.UpdatedAt.ToUniversalTime();
+            await transaction.RollbackAsync();
+            throw new ValidationException(RepeatScanMessage);
         }
 
-        await _unitOfWork.JourneyRepository.AddAsync(new Journey
+        if (await _unitOfWork.TicketRepository.TryMarkUsedAsync(ticket.Id) == 0)
         {
-            UserId = ticket.UserId,
-            TicketType = TicketType.SingleJourney,
-            TicketId = ticket.Id,
-            FromStationId = fromStationId,
-            ToStationId = stationId,
-            Fare = ticket.Fare,
-            StartAt = startAt,
-            EndAt = DateTime.UtcNow,
-            JourneyStatus = JourneyStatus.Complete
-        });
+            await transaction.RollbackAsync();
+            throw new ValidationException(RepeatScanMessage);
+        }
 
-        ticket.TicketStatus = TicketStatus.Used;
-        ticket.UpdatedAt = DateTime.Now;
-        await _unitOfWork.CompleteAsync();
-
-        await TryAfterSavedScanAsync("open-trip removal", () => _cache.RemoveAsync(TicketEntryKey(ticket.Id)));
+        await transaction.CommitAsync();
     }
 
-    private async Task<TicketEntryCache?> GetTicketEntryAsync(Guid ticketId)
+    // A unique-index violation on insert means another entry got there first; it gets the same answer as an open trip.
+    private async Task SaveOpenTripAsync(string conflictMessage)
     {
-        var cached = await _cache.GetStringAsync(TicketEntryKey(ticketId));
-
-        return cached is null ? null : JsonSerializer.Deserialize<TicketEntryCache>(cached);
-    }
-
-    private static string TicketEntryKey(Guid ticketId) => $"ticket-entry:{ticketId}";
-
-    private sealed class TicketEntryCache
-    {
-        public int StationId { get; set; }
-        public DateTime EntryTime { get; set; }
+        try
+        {
+            await _unitOfWork.CompleteAsync();
+        }
+        catch (JourneyConflictException)
+        {
+            throw new ValidationException(conflictMessage);
+        }
     }
 
     private static string? RepeatScanGateOf(string gate)
@@ -335,42 +330,54 @@ public class ScannerService : IScannerService
         return null;
     }
 
+    // The 10-second marker is advisory. If Redis cannot be read, the scan carries on and the database checks decide.
     private async Task RejectRepeatScanAsync(Guid id, string? gate)
     {
         if (gate is null)
             return;
 
-        if (await _cache.GetStringAsync(RepeatScanKey(id, gate)) is not null)
-            throw new ValidationException("Already scanned. Please pass through.");
+        bool scannedRecently;
+        try
+        {
+            scannedRecently = await _cache.GetStringAsync(RepeatScanKey(id, gate)) is not null;
+        }
+        catch (Exception ex)
+        {
+            LogCacheFailure("repeat-scan marker read", ex);
+            return;
+        }
+
+        if (scannedRecently)
+            throw new ValidationException(RepeatScanMessage);
     }
 
-    private Task MarkScannedAsync(Guid id, string? gate)
+    // Written only after a successful scan. A failed write is logged; the scan still passes.
+    private async Task TryMarkScannedAsync(Guid id, string? gate)
     {
         if (gate is null)
-            return Task.CompletedTask;
+            return;
 
-        return _cache.SetStringAsync(
-            RepeatScanKey(id, gate),
-            "1",
-            new DistributedCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = RepeatScanWindow
-            });
+        try
+        {
+            await _cache.SetStringAsync(
+                RepeatScanKey(id, gate),
+                "1",
+                new DistributedCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = RepeatScanWindow
+                });
+        }
+        catch (Exception ex)
+        {
+            LogCacheFailure("repeat-scan marker write", ex);
+        }
     }
 
     private static string RepeatScanKey(Guid id, string gate) => $"scan:{id}:{gate}";
 
-    // The journey is already saved when these run, so a cache failure is logged and the scan still passes.
-    // The log carries no ids and no QR content.
-    private async Task TryAfterSavedScanAsync(string operation, Func<Task> cacheCall)
+    // The log carries the operation and the exception type only: no ids and no QR content.
+    private void LogCacheFailure(string operation, Exception ex)
     {
-        try
-        {
-            await cacheCall();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Cache update after a saved scan failed ({Operation}, {ExceptionType}).", operation, ex.GetType().Name);
-        }
+        _logger.LogWarning("Cache call failed ({Operation}, {ExceptionType}).", operation, ex.GetType().Name);
     }
 }

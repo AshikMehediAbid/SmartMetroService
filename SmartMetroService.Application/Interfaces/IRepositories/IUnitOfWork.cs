@@ -1,4 +1,4 @@
-﻿namespace SmartMetroService.Application.Interfaces.IRepositories;
+namespace SmartMetroService.Application.Interfaces.IRepositories;
 
 public interface IUnitOfWork : IDisposable
 {
@@ -16,4 +16,6 @@ public interface IUnitOfWork : IDisposable
 
 
     Task<int> CompleteAsync();
+
+    Task<IUnitOfWorkTransaction> BeginTransactionAsync();
 }

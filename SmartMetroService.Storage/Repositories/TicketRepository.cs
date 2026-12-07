@@ -52,4 +52,13 @@ public class TicketRepository : Repository<Ticket>, ITicketRepository
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(t => t.TicketStatus, TicketStatus.Expired));
     }
+
+    public Task<int> TryMarkUsedAsync(Guid ticketId)
+    {
+        return _dbSet
+            .Where(t => t.Id == ticketId && t.TicketStatus == TicketStatus.InUse)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(t => t.TicketStatus, TicketStatus.Used)
+                .SetProperty(t => t.UpdatedAt, DateTime.UtcNow));
+    }
 }
