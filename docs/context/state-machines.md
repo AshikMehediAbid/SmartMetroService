@@ -58,6 +58,8 @@ Rules:
   Please pass through.". An exit whose wallet debit updates no row (`Balance < fare`) rolls the whole transaction back:
   the trip stays `InProgress` and the response is the insufficient-balance 400.
 - An exit with no `InProgress` journey is rejected with "No active journey found".
+- A scan whose station id does not exist is rejected with 400 "Invalid station" before any write; no repeat
+  marker is set.
 - A repeat scan of the same id at the same gate type within 10 seconds of a successful scan is rejected with "Already
   scanned. Please pass through." (ADR 0004). This marker is in Redis; its loss is not a failure (see `architecture.md`).
 

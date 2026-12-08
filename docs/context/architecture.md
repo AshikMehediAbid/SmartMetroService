@@ -97,7 +97,7 @@ AamarPay later posts the browser back to `api/payment/success|fail|cancel` with 
 | Key | Used by | Notes |
 | --- | --- | --- |
 | `ConnectionStrings:DefaultConnection` | DbContext | user secrets locally; tests override it with `SMARTMETRO_TEST_DB` |
-| `ConnectionStrings:Redis` | `IDistributedCache` | defaults to `localhost:6379` |
+| `ConnectionStrings:Redis` | `IDistributedCache` | defaults to `localhost:6379`; fails fast (1 s connect, 0.5 s per call, no retry) because Redis is advisory (ADR 0004) |
 | `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience` | own JWT | key must be ≥ 32 bytes for HS256 |
 | `Keycloak:Issuer`, `Keycloak:Audience` | Keycloak scheme | |
 | `Email:*` | `EmailService` (SMTP) | OTP and password-recovery mail |
