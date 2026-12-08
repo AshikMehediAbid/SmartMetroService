@@ -299,6 +299,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
     }
 
     // A trip that a concurrent exit has already closed, with the StartAt the legacy key would carry.
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     private async Task SeedCompleteRapidPassJourneyAsync(
         Guid userId,
         Guid rapidPassId,
@@ -324,6 +325,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
     }
 
     // Writes the RapidPass open trip as master stored it in Redis: key = the bare pass id, JSON in PascalCase.
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     private async Task SetLegacyRapidPassEntryAsync(Guid rapidPassId, int stationId, DateTime entryTimeUtc)
     {
         var json = JsonSerializer.Serialize(new { StationId = stationId, EntryTime = entryTimeUtc, Gate = "Entry" });
@@ -578,6 +580,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(0, state.InProgressCount);
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task RapidPass_LegacyOpenTripInCacheWithNoRow_ExitMaterializesTheTripAndChargesOnce()
     {
@@ -621,6 +624,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(HttpStatusCode.OK, entryAgain.StatusCode);
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task RapidPass_LegacyOpenTripConcurrentExits_ChargedOnceWithOneCompleteJourney()
     {
@@ -652,6 +656,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         }
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task RapidPass_LegacyOpenTripButCacheReadFails_IsRejectedAndNothingIsCharged()
     {
@@ -683,6 +688,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(0, state.InProgressCount);
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task RapidPass_LegacyKeyForAnAlreadyClosedTrip_IsNotChargedAgain()
     {
@@ -725,6 +731,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(0, state.InProgressCount);
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task RapidPass_StaleLegacyKeyWithParallelExits_BothRejectedAndKeyRemoved()
     {
@@ -759,6 +766,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         }
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Theory]
     [InlineData(10)]           // ten minutes in the future: beyond the one-minute allowance
     [InlineData(-2 * 24 * 60)] // two days old: older than the one-day key lifetime
@@ -783,6 +791,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(0, state.InProgressCount);
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task RapidPass_LegacyExitWithInsufficientBalance_WritesNothingAndRetryAfterTopUpChargesOnce()
     {
@@ -1279,6 +1288,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
 
     // ----------------------------------------------- Trips opened before ADR 0004 (materialized at exit)
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task SingleJourney_LegacyInUseTicketWithNoJourney_ExitMaterializesTheTripAndCompletesIt()
     {
@@ -1315,6 +1325,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(StartingBalance, (await db.UserWallets.SingleAsync(w => w.UserId == userId.ToString())).Balance, 6);
     }
 
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
     [Fact]
     public async Task SingleJourney_LegacyInUseTicketConcurrentExits_OneCompletesAndTheOtherIsRejectedWithOneJourney()
     {

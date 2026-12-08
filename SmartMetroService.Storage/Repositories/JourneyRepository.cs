@@ -36,13 +36,13 @@ public class JourneyRepository : Repository<Journey>, IJourneyRepository
                 .SetProperty(j => j.JourneyStatus, JourneyStatus.Complete));
     }
 
-    // TEMP: remove with the transition fallback (#56, ADR 0004)
+    // TEMP (#56 transition): remove with the one-time fallback, 2 days after deploy (ADR 0004)
     public Task<bool> AnyJourneyForTicketAsync(Guid ticketId)
     {
         return _dbSet.AnyAsync(j => j.TicketId == ticketId);
     }
 
-    // TEMP: remove with the transition fallback (#56, ADR 0004)
+    // TEMP (#56 transition): remove with the RapidPass fallback, 1 day after deploy (ADR 0004)
     public Task<bool> HasCompletedRapidPassTripStartedAtAsync(Guid rapidPassId, DateTime startAt)
     {
         return _dbSet.AnyAsync(j =>

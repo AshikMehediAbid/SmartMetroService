@@ -28,7 +28,9 @@ entry was refused for 24 h. The scanner could not clear the key.
   from the ticket (`UpdatedAt` as `StartAt`) and closed as usual; remove it two days after deploy (max ticket lifetime).
   A RapidPass with no row is materialized and closed from its legacy key `{rapidPassId}` in one transaction, so no other
   request sees the row. A stale key (trip already Complete) is removed and rejected; a key dated over a minute ahead or
-  a day old is ignored. Remove the RapidPass fallback one day after deploy.
+  a day old is ignored and left to expire (accepted: master wrote `UtcNow`, so only a garbage key is out of window). If a
+  new-style open row wins the insert, the legacy trip is dropped and that row is closed and charged as usual. Remove the
+  RapidPass fallback one day after deploy, with its temporary repository methods and tests.
 - A missed exit leaves its `InProgress` row, which blocks the pass with no expiry until Q5 / #58 decide `TimeOut` and
   how the block ends.
 
