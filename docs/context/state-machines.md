@@ -60,8 +60,9 @@ Rules:
   Please pass through.". An exit whose wallet debit updates no row (`Balance < fare`) rolls the whole transaction back:
   the trip stays `InProgress` and the response is the insufficient-balance 400.
 - An exit with no `InProgress` journey is rejected with "No active journey found", unless a legacy Redis key `{rapidPassId}`
-  with `Gate = Entry` exists: then the exit writes the `InProgress` row from it first (transition fallback, ADR 0004).
-  The key is removed after any successful exit.
+  with `Gate = Entry` exists (transition fallback, ADR 0004). Then the row, its close and its debit commit in one
+  transaction, so no other request ever sees an `InProgress` row. A key whose trip is already `Complete` is removed and
+  rejected; a key dated more than a minute ahead or more than a day old is ignored. Any successful exit removes the key.
 - A scan whose station id does not exist is rejected with 400 "Invalid station" before any write; no repeat
   marker is set.
 - A repeat scan of the same id at the same gate type within 10 seconds of a successful scan is rejected with "Already

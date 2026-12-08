@@ -289,6 +289,40 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         await db.SaveChangesAsync();
     }
 
+    private async Task SetWalletBalanceAsync(Guid userId, double balance)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+        var wallet = await db.UserWallets.SingleAsync(w => w.UserId == userId.ToString());
+        wallet.Balance = balance;
+        await db.SaveChangesAsync();
+    }
+
+    // A trip that a concurrent exit has already closed, with the StartAt the legacy key would carry.
+    private async Task SeedCompleteRapidPassJourneyAsync(
+        Guid userId,
+        Guid rapidPassId,
+        int fromStationId,
+        int toStationId,
+        DateTime startAt)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+        db.Journeys.Add(new Journey
+        {
+            UserId = userId,
+            TicketType = TicketType.RapidPass,
+            RapidPassId = rapidPassId,
+            FromStationId = fromStationId,
+            ToStationId = toStationId,
+            Fare = 30,
+            StartAt = startAt,
+            EndAt = DateTime.UtcNow,
+            JourneyStatus = JourneyStatus.Complete
+        });
+        await db.SaveChangesAsync();
+    }
+
     // Writes the RapidPass open trip as master stored it in Redis: key = the bare pass id, JSON in PascalCase.
     private async Task SetLegacyRapidPassEntryAsync(Guid rapidPassId, int stationId, DateTime entryTimeUtc)
     {
@@ -689,6 +723,99 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(StartingBalance, state.Balance, 6);
         Assert.Equal(1, state.CompleteCount);
         Assert.Equal(0, state.InProgressCount);
+    }
+
+    [Fact]
+    public async Task RapidPass_StaleLegacyKeyWithParallelExits_BothRejectedAndKeyRemoved()
+    {
+        await ResetAndSeedAsync();
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+
+        for (var round = 0; round < ConcurrencyRounds; round++)
+        {
+            var userId = await CreateUserWithWalletAsync(StartingBalance);
+            var rapidPassId = await CreateRapidPassAsync(userId);
+            var qr = BuildQrCode(rapidPassId, TicketType.RapidPass);
+            var entryTime = DateTime.UtcNow.AddMinutes(-30);
+            await SetLegacyRapidPassEntryAsync(rapidPassId, uttaraNorth, entryTime);
+            await SeedCompleteRapidPassJourneyAsync(userId, rapidPassId, uttaraNorth, pallabi, entryTime);
+
+            var results = await Task.WhenAll(
+                ScanAsync(qr, pallabi, ExitGate),
+                ScanAsync(qr, pallabi, ExitGate));
+
+            foreach (var result in results)
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+                Assert.Equal(NoActiveRapidPassMessage, result.Message);
+            }
+
+            var state = await RapidPassStateAsync(userId, rapidPassId);
+            Assert.Equal(StartingBalance, state.Balance, 6);
+            Assert.Equal(1, state.CompleteCount);
+            Assert.Equal(0, state.InProgressCount);
+            Assert.Null(await _factory.Cache.GetStringAsync(rapidPassId.ToString()));
+        }
+    }
+
+    [Theory]
+    [InlineData(10)]           // ten minutes in the future: beyond the one-minute allowance
+    [InlineData(-2 * 24 * 60)] // two days old: older than the one-day key lifetime
+    public async Task RapidPass_LegacyKeyOutsideTheAcceptedWindow_IsRejectedAndNothingIsCharged(int minutesFromNow)
+    {
+        await ResetAndSeedAsync();
+        var userId = await CreateUserWithWalletAsync(StartingBalance);
+        var rapidPassId = await CreateRapidPassAsync(userId);
+        var qr = BuildQrCode(rapidPassId, TicketType.RapidPass);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        await SetLegacyRapidPassEntryAsync(rapidPassId, uttaraNorth, DateTime.UtcNow.AddMinutes(minutesFromNow));
+
+        var exit = await ScanAsync(qr, pallabi, ExitGate);
+
+        Assert.Equal(HttpStatusCode.BadRequest, exit.StatusCode);
+        Assert.Equal(NoActiveRapidPassMessage, exit.Message);
+
+        var state = await RapidPassStateAsync(userId, rapidPassId);
+        Assert.Equal(StartingBalance, state.Balance, 6);
+        Assert.Equal(0, state.CompleteCount);
+        Assert.Equal(0, state.InProgressCount);
+    }
+
+    [Fact]
+    public async Task RapidPass_LegacyExitWithInsufficientBalance_WritesNothingAndRetryAfterTopUpChargesOnce()
+    {
+        await ResetAndSeedAsync();
+        const double lowBalance = 25; // Passes the entry check (MinimumFare 20), fails the exit fare (30).
+        var userId = await CreateUserWithWalletAsync(lowBalance);
+        var rapidPassId = await CreateRapidPassAsync(userId);
+        var qr = BuildQrCode(rapidPassId, TicketType.RapidPass);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        await SetLegacyRapidPassEntryAsync(rapidPassId, uttaraNorth, DateTime.UtcNow.AddMinutes(-30));
+
+        var exit = await ScanAsync(qr, pallabi, ExitGate);
+
+        Assert.Equal(HttpStatusCode.BadRequest, exit.StatusCode);
+        Assert.Equal(InsufficientBalanceMessage, exit.Message);
+
+        var state = await RapidPassStateAsync(userId, rapidPassId);
+        Assert.Equal(lowBalance, state.Balance, 6);
+        Assert.Equal(0, state.CompleteCount);
+        Assert.Equal(0, state.InProgressCount);
+        Assert.NotNull(await _factory.Cache.GetStringAsync(rapidPassId.ToString()));
+
+        await SetWalletBalanceAsync(userId, StartingBalance);
+
+        var retry = await ScanAsync(qr, pallabi, ExitGate);
+
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        state = await RapidPassStateAsync(userId, rapidPassId);
+        Assert.Equal(StartingBalance - 30, state.Balance, 6);
+        Assert.Equal(1, state.CompleteCount);
+        Assert.Equal(0, state.InProgressCount);
+        Assert.Null(await _factory.Cache.GetStringAsync(rapidPassId.ToString()));
     }
 
     [Fact]

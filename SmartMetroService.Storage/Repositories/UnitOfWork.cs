@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using SmartMetroService.Application.Exceptions;
 using SmartMetroService.Application.Interfaces.IRepositories;
+using SmartMetroService.Domain.Entities;
 using SmartMetroService.Storage.Sql;
 
 namespace SmartMetroService.Storage.Repositories;
@@ -59,6 +60,10 @@ public class UnitOfWork : IUnitOfWork
         }
         catch (DbUpdateException ex) when (IsOpenTripUniqueViolation(ex))
         {
+            // The failed insert stays tracked as Added; detach it so a later save in this scope cannot retry it.
+            foreach (var entry in _db.ChangeTracker.Entries<Journey>().Where(e => e.State == EntityState.Added).ToList())
+                entry.State = EntityState.Detached;
+
             throw new JourneyConflictException(ex);
         }
     }

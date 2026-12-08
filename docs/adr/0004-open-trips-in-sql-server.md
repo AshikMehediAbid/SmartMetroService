@@ -24,10 +24,11 @@ entry was refused for 24 h. The scanner could not clear the key.
   400. If there is no open row, the scan gets "No active journey found".
 - Redis keeps only the repeat-scan marker `scan:{id}:{entry|exit}` (10 s, both gate types, both ticket types), set only
   after a successful scan. Redis is advisory: a Redis failure logs a warning and never fails, double-charges or blocks a
-  scan. Trips open at deploy are materialized at exit (transition fallback, #56 follow-up): a one-time ticket that is
-  `InUse` with no journey row is opened from the ticket (`UpdatedAt` as `StartAt`); a RapidPass with no row is opened
-  from its legacy Redis key `{rapidPassId}`, which any successful exit removes. Remove the RapidPass fallback one day
-  after deploy.
+  scan. Transition fallback (#56) for trips open at deploy: a one-time `InUse` ticket with no journey row is opened
+  from the ticket (`UpdatedAt` as `StartAt`) and closed as usual; remove it two days after deploy (max ticket lifetime).
+  A RapidPass with no row is materialized and closed from its legacy key `{rapidPassId}` in one transaction, so no other
+  request sees the row. A stale key (trip already Complete) is removed and rejected; a key dated over a minute ahead or
+  a day old is ignored. Remove the RapidPass fallback one day after deploy.
 - A missed exit leaves its `InProgress` row, which blocks the pass with no expiry until Q5 / #58 decide `TimeOut` and
   how the block ends.
 
