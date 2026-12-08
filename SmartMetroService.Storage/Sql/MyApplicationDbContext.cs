@@ -121,10 +121,10 @@ public class MyApplicationDbContext : DbContext
         entity.HasIndex(x => x.RapidPassId);
 
         // One journey per one-time ticket. The filter lets RapidPass journeys (TicketId NULL) repeat.
-        entity.HasIndex(x => x.TicketId).IsUnique().HasFilter("[TicketId] IS NOT NULL");
+        entity.HasIndex(x => x.TicketId).IsUnique().HasDatabaseName(JourneyIndexNames.TicketId).HasFilter("[TicketId] IS NOT NULL");
 
         // One open trip per RapidPass: a second InProgress row for the same pass is rejected. Completed journeys repeat.
-        entity.HasIndex(new[] { nameof(Journey.RapidPassId) }, "IX_Journeys_RapidPassId_Open")
+        entity.HasIndex(new[] { nameof(Journey.RapidPassId) }, JourneyIndexNames.RapidPassOpen)
             .IsUnique()
             .HasFilter("[RapidPassId] IS NOT NULL AND [JourneyStatus] = 2");
 

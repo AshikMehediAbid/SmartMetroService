@@ -19,6 +19,7 @@ public class ScannerService : IScannerService
     private const string NoActiveTicketMessage = "No active journey found for this ticket";
     private const string InsufficientBalanceMessage = "Insufficient Balance. Please recharge your wallet. Thank You!";
     private const string TicketExitGateMessage = "Scan your Qr ticket in the Exit Gate. Thank you";
+    private const string InvalidStationMessage = "Invalid station";
 
     private readonly IEncryptionService _encryptionService;
     private readonly ITicketService _ticketService;
@@ -81,6 +82,7 @@ public class ScannerService : IScannerService
         var rapidPassId = Guid.Parse(qrPayload.TicketId);
         var repeatScanGate = RepeatScanGateOf(qrCodeRequest.Gate);
         await RejectRepeatScanAsync(rapidPassId, repeatScanGate);
+        await EnsureStationExistsAsync(qrCodeRequest.StationId);
 
         var rapidPass = await _unitOfWork.RapidPassRepository.GetByIdAsync(rapidPassId);
 
@@ -180,6 +182,7 @@ public class ScannerService : IScannerService
             var ticketId = Guid.Parse(qrPayload.TicketId);
             var repeatScanGate = RepeatScanGateOf(qrCodeRequest.Gate);
             await RejectRepeatScanAsync(ticketId, repeatScanGate);
+            await EnsureStationExistsAsync(qrCodeRequest.StationId);
 
             Ticket ticket = await _ticketService.GetTicketByIdAsync(ticketId);
 
@@ -302,6 +305,13 @@ public class ScannerService : IScannerService
         }
 
         await transaction.CommitAsync();
+    }
+
+    // An unknown station would otherwise reach the database and fail on a foreign key.
+    private async Task EnsureStationExistsAsync(int stationId)
+    {
+        if (await _unitOfWork.StationRepository.GetStationByIdAsync(stationId) is null)
+            throw new ValidationException(InvalidStationMessage);
     }
 
     // A unique-index violation on insert means another entry got there first; it gets the same answer as an open trip.

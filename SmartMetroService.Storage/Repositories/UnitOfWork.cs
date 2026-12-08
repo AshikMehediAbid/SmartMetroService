@@ -72,9 +72,11 @@ public class UnitOfWork : IUnitOfWork
 
     // 2601 and 2627 are SQL Server's unique-index and unique-constraint violations. Only the journey indexes
     // (IX_Journeys_RapidPassId_Open, IX_Journeys_TicketId) are translated; any other violation is left alone.
+    // SQL Server quotes the index name in the message, so the quoted name is matched exactly.
     private static bool IsOpenTripUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is SqlException { Number: 2601 or 2627 } sql
-        && sql.Message.Contains("IX_Journeys_", StringComparison.Ordinal);
+        && (sql.Message.Contains($"'{JourneyIndexNames.RapidPassOpen}'", StringComparison.Ordinal)
+            || sql.Message.Contains($"'{JourneyIndexNames.TicketId}'", StringComparison.Ordinal));
 
     public void Dispose()
     {

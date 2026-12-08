@@ -26,6 +26,7 @@ public class Journey
 
 }
 
+// These values are used in the IX_Journeys_RapidPassId_Open filter ([JourneyStatus] = 2). Never renumber.
 public enum JourneyStatus
 {
     Complete = 1,
