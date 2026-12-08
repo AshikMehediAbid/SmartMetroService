@@ -279,6 +279,26 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         return (wallet.Balance, complete, inProgress);
     }
 
+    // Sets UpdatedAt as the entry scan did, so a legacy trip can be dated from it.
+    private async Task SetTicketUpdatedAtAsync(Guid ticketId, DateTime updatedAt)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+        var ticket = await db.Tickets.SingleAsync(t => t.Id == ticketId);
+        ticket.UpdatedAt = updatedAt;
+        await db.SaveChangesAsync();
+    }
+
+    // Writes the RapidPass open trip as master stored it in Redis: key = the bare pass id, JSON in PascalCase.
+    private async Task SetLegacyRapidPassEntryAsync(Guid rapidPassId, int stationId, DateTime entryTimeUtc)
+    {
+        var json = JsonSerializer.Serialize(new { StationId = stationId, EntryTime = entryTimeUtc, Gate = "Entry" });
+        await _factory.Cache.SetStringAsync(
+            rapidPassId.ToString(),
+            json,
+            new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1) });
+    }
+
     // ---------------------------------------------------------------- RapidPass
 
     [Fact]
@@ -521,6 +541,153 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         var state = await RapidPassStateAsync(userId, rapidPassId);
         Assert.Equal(StartingBalance, state.Balance, 6);
         Assert.Equal(0, state.CompleteCount);
+        Assert.Equal(0, state.InProgressCount);
+    }
+
+    [Fact]
+    public async Task RapidPass_LegacyOpenTripInCacheWithNoRow_ExitMaterializesTheTripAndChargesOnce()
+    {
+        await ResetAndSeedAsync();
+        var userId = await CreateUserWithWalletAsync(StartingBalance);
+        var rapidPassId = await CreateRapidPassAsync(userId);
+        var qr = BuildQrCode(rapidPassId, TicketType.RapidPass);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        var entryTime = DateTime.UtcNow.AddMinutes(-30);
+        await SetLegacyRapidPassEntryAsync(rapidPassId, uttaraNorth, entryTime);
+
+        var exit = await ScanAsync(qr, pallabi, ExitGate);
+
+        Assert.Equal(HttpStatusCode.OK, exit.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+
+            var journey = await db.Journeys.SingleAsync(j => j.RapidPassId == rapidPassId);
+            Assert.Equal(TicketType.RapidPass, journey.TicketType);
+            Assert.Null(journey.TicketId);
+            Assert.Equal(uttaraNorth, journey.FromStationId);
+            Assert.Equal(pallabi, journey.ToStationId);
+            Assert.Equal(30, journey.Fare);
+            Assert.Equal(JourneyStatus.Complete, journey.JourneyStatus);
+            Assert.NotNull(journey.EndAt);
+            Assert.True(
+                Math.Abs((journey.StartAt - entryTime).TotalSeconds) < 1,
+                $"StartAt {journey.StartAt:O} should be the cached entry time {entryTime:O}.");
+        }
+
+        var state = await RapidPassStateAsync(userId, rapidPassId);
+        Assert.Equal(StartingBalance - 30, state.Balance, 6);
+        Assert.Equal(1, state.CompleteCount);
+        Assert.Equal(0, state.InProgressCount);
+        Assert.Null(await _factory.Cache.GetStringAsync(rapidPassId.ToString()));
+
+        var entryAgain = await ScanAsync(qr, uttaraNorth, EntryGate);
+        Assert.Equal(HttpStatusCode.OK, entryAgain.StatusCode);
+    }
+
+    [Fact]
+    public async Task RapidPass_LegacyOpenTripConcurrentExits_ChargedOnceWithOneCompleteJourney()
+    {
+        await ResetAndSeedAsync();
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+
+        for (var round = 0; round < ConcurrencyRounds; round++)
+        {
+            var userId = await CreateUserWithWalletAsync(StartingBalance);
+            var rapidPassId = await CreateRapidPassAsync(userId);
+            var qr = BuildQrCode(rapidPassId, TicketType.RapidPass);
+            await SetLegacyRapidPassEntryAsync(rapidPassId, uttaraNorth, DateTime.UtcNow.AddMinutes(-30));
+
+            var results = await Task.WhenAll(
+                ScanAsync(qr, pallabi, ExitGate),
+                ScanAsync(qr, pallabi, ExitGate));
+
+            Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+            var rejected = Assert.Single(results, r => r.StatusCode == HttpStatusCode.BadRequest);
+            Assert.True(
+                rejected.Message is RepeatScanMessage or NoActiveRapidPassMessage,
+                $"Round {round}: unexpected message '{rejected.Message}'.");
+
+            var state = await RapidPassStateAsync(userId, rapidPassId);
+            Assert.Equal(StartingBalance - 30, state.Balance, 6);
+            Assert.Equal(1, state.CompleteCount);
+            Assert.Equal(0, state.InProgressCount);
+        }
+    }
+
+    [Fact]
+    public async Task RapidPass_LegacyOpenTripButCacheReadFails_IsRejectedAndNothingIsCharged()
+    {
+        await ResetAndSeedAsync();
+        var userId = await CreateUserWithWalletAsync(StartingBalance);
+        var rapidPassId = await CreateRapidPassAsync(userId);
+        var qr = BuildQrCode(rapidPassId, TicketType.RapidPass);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        await SetLegacyRapidPassEntryAsync(rapidPassId, uttaraNorth, DateTime.UtcNow.AddMinutes(-30));
+
+        _factory.Cache.FailReadsWithPrefix = rapidPassId.ToString();
+        ScanResult exit;
+        try
+        {
+            exit = await ScanAsync(qr, pallabi, ExitGate);
+        }
+        finally
+        {
+            _factory.Cache.FailReadsWithPrefix = null;
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, exit.StatusCode);
+        Assert.Equal(NoActiveRapidPassMessage, exit.Message);
+
+        var state = await RapidPassStateAsync(userId, rapidPassId);
+        Assert.Equal(StartingBalance, state.Balance, 6);
+        Assert.Equal(0, state.CompleteCount);
+        Assert.Equal(0, state.InProgressCount);
+    }
+
+    [Fact]
+    public async Task RapidPass_LegacyKeyForAnAlreadyClosedTrip_IsNotChargedAgain()
+    {
+        await ResetAndSeedAsync();
+        var userId = await CreateUserWithWalletAsync(StartingBalance);
+        var rapidPassId = await CreateRapidPassAsync(userId);
+        var qr = BuildQrCode(rapidPassId, TicketType.RapidPass);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        var entryTime = DateTime.UtcNow.AddMinutes(-30);
+        await SetLegacyRapidPassEntryAsync(rapidPassId, uttaraNorth, entryTime);
+
+        // The same trip was already closed by a concurrent exit that has not removed the key yet.
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+            seedDb.Journeys.Add(new Journey
+            {
+                UserId = userId,
+                TicketType = TicketType.RapidPass,
+                RapidPassId = rapidPassId,
+                FromStationId = uttaraNorth,
+                ToStationId = pallabi,
+                Fare = 30,
+                StartAt = entryTime,
+                EndAt = DateTime.UtcNow,
+                JourneyStatus = JourneyStatus.Complete
+            });
+            await seedDb.SaveChangesAsync();
+        }
+
+        var exit = await ScanAsync(qr, pallabi, ExitGate);
+
+        Assert.Equal(HttpStatusCode.BadRequest, exit.StatusCode);
+        Assert.Equal(NoActiveRapidPassMessage, exit.Message);
+
+        var state = await RapidPassStateAsync(userId, rapidPassId);
+        Assert.Equal(StartingBalance, state.Balance, 6);
+        Assert.Equal(1, state.CompleteCount);
         Assert.Equal(0, state.InProgressCount);
     }
 
@@ -983,14 +1150,91 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(TicketStatus.InUse, ticket.TicketStatus);
     }
 
+    // ----------------------------------------------- Trips opened before ADR 0004 (materialized at exit)
+
     [Fact]
-    public async Task SingleJourney_ExitWithInUseTicketAndNoOpenJourney_IsRejectedAndTicketStaysInUse()
+    public async Task SingleJourney_LegacyInUseTicketWithNoJourney_ExitMaterializesTheTripAndCompletesIt()
     {
         await ResetAndSeedAsync();
         var userId = await CreateUserWithWalletAsync(StartingBalance);
         var uttaraNorth = await StationIdAsync(UttaraNorth);
         var pallabi = await StationIdAsync(Pallabi);
         var ticketId = await CreateSingleJourneyTicketAsync(userId, TicketStatus.InUse, uttaraNorth, pallabi, fare: 30);
+        var updatedAt = DateTime.Now.AddMinutes(-42);
+        await SetTicketUpdatedAtAsync(ticketId, updatedAt);
+        var qr = BuildQrCode(ticketId, TicketType.SingleJourney);
+
+        var exit = await ScanAsync(qr, pallabi, ExitGate);
+
+        Assert.Equal(HttpStatusCode.OK, exit.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+
+        var journey = await db.Journeys.SingleAsync(j => j.TicketId == ticketId);
+        Assert.Equal(TicketType.SingleJourney, journey.TicketType);
+        Assert.Null(journey.RapidPassId);
+        Assert.Equal(userId, journey.UserId);
+        Assert.Equal(uttaraNorth, journey.FromStationId);
+        Assert.Equal(pallabi, journey.ToStationId);
+        Assert.Equal(30, journey.Fare);
+        Assert.Equal(JourneyStatus.Complete, journey.JourneyStatus);
+        Assert.NotNull(journey.EndAt);
+        Assert.True(
+            Math.Abs((journey.StartAt - updatedAt.ToUniversalTime()).TotalSeconds) < 1,
+            $"StartAt {journey.StartAt:O} should be the UTC form of UpdatedAt {updatedAt:O}.");
+
+        Assert.Equal(TicketStatus.Used, (await db.Tickets.SingleAsync(t => t.Id == ticketId)).TicketStatus);
+        Assert.Equal(StartingBalance, (await db.UserWallets.SingleAsync(w => w.UserId == userId.ToString())).Balance, 6);
+    }
+
+    [Fact]
+    public async Task SingleJourney_LegacyInUseTicketConcurrentExits_OneCompletesAndTheOtherIsRejectedWithOneJourney()
+    {
+        await ResetAndSeedAsync();
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+
+        for (var round = 0; round < ConcurrencyRounds; round++)
+        {
+            var userId = await CreateUserWithWalletAsync(StartingBalance);
+            var ticketId = await CreateSingleJourneyTicketAsync(userId, TicketStatus.InUse, uttaraNorth, pallabi, fare: 30);
+            await SetTicketUpdatedAtAsync(ticketId, DateTime.Now.AddMinutes(-42));
+            var qr = BuildQrCode(ticketId, TicketType.SingleJourney);
+
+            var results = await Task.WhenAll(
+                ScanAsync(qr, pallabi, ExitGate),
+                ScanAsync(qr, pallabi, ExitGate));
+
+            Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+            var rejected = Assert.Single(results, r => r.StatusCode == HttpStatusCode.BadRequest);
+            Assert.True(
+                rejected.Message is RepeatScanMessage or NoActiveTicketMessage or TicketUsedMessage,
+                $"Round {round}: unexpected message '{rejected.Message}'.");
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+            Assert.Equal(1, await db.Journeys.CountAsync(j => j.TicketId == ticketId));
+            Assert.Equal(1, await db.Journeys.CountAsync(j => j.TicketId == ticketId && j.JourneyStatus == JourneyStatus.Complete));
+            Assert.Equal(TicketStatus.Used, (await db.Tickets.SingleAsync(t => t.Id == ticketId)).TicketStatus);
+            Assert.Equal(StartingBalance, (await db.UserWallets.SingleAsync(w => w.UserId == userId.ToString())).Balance, 6);
+        }
+    }
+
+    [Fact]
+    public async Task SingleJourney_InUseTicketThatAlreadyHasACompleteJourney_IsRejectedAndNoSecondJourneyIsWritten()
+    {
+        await ResetAndSeedAsync();
+        var userId = await CreateUserWithWalletAsync(StartingBalance);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        var ticketId = await CreateSingleJourneyTicketAsync(userId, TicketStatus.InUse, uttaraNorth, pallabi, fare: 30);
+        using (var seedScope = _factory.Services.CreateScope())
+        {
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+            seedDb.Journeys.Add(NewJourney(userId, TicketType.SingleJourney, uttaraNorth, pallabi, ticketId: ticketId));
+            await seedDb.SaveChangesAsync();
+        }
         var qr = BuildQrCode(ticketId, TicketType.SingleJourney);
 
         var exit = await ScanAsync(qr, pallabi, ExitGate);
@@ -1000,8 +1244,8 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+        Assert.Equal(1, await db.Journeys.CountAsync(j => j.TicketId == ticketId));
         Assert.Equal(TicketStatus.InUse, (await db.Tickets.SingleAsync(t => t.Id == ticketId)).TicketStatus);
-        Assert.Equal(0, await db.Journeys.CountAsync(j => j.TicketId == ticketId));
         Assert.Equal(StartingBalance, (await db.UserWallets.SingleAsync(w => w.UserId == userId.ToString())).Balance, 6);
     }
 

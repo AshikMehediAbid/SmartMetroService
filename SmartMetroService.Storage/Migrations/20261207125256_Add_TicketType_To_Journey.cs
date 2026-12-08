@@ -21,6 +21,9 @@ namespace SmartMetroService.Storage.Migrations
                 nullable: false,
                 defaultValue: 2);
 
+            // Legacy one-time rows, written before TicketType existed. Rows with both or neither id still fail the CHECK on purpose.
+            migrationBuilder.Sql("UPDATE [Journeys] SET [TicketType] = 1 WHERE [TicketId] IS NOT NULL AND [RapidPassId] IS NULL;");
+
             migrationBuilder.CreateIndex(
                 name: "IX_Journeys_RapidPassId_Open",
                 table: "Journeys",

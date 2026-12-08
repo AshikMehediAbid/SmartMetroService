@@ -28,8 +28,10 @@ gate, is rejected without a change. A repeat scan of the same ticket at the same
 successful scan is rejected with "Already scanned. Please pass through." and nothing is saved (ADR 0004).
 
 A one-time ticket has at most one journey (unique `IX_Journeys_TicketId`), so a concurrent second entry fails. An exit
-with no `InProgress` journey is rejected with "No active journey found"; there is no fallback (no open trips existed at
-deploy).
+with no `InProgress` journey is rejected with "No active journey found", except for the transition fallback below.
+
+Transition fallback (ADR 0004, #56 follow-up): an `InUse` ticket with no journey row at all was opened before the deploy;
+its exit writes the `InProgress` row first (`StartAt` = `UpdatedAt` in UTC, `Fare = Ticket.Fare`), then closes it as above.
 
 Note: when a scan finds a `Fresh` or `InUse` ticket past `ExpiryTime`, the code sets `ExpiryTime = now` and rejects
 the scan but leaves the status as it was. An `InUse` ticket that expires inside the network stays `InUse`. Whether it
@@ -57,7 +59,9 @@ Rules:
 - An exit whose conditional close updates no row (already closed) charges nothing and is rejected with "Already scanned.
   Please pass through.". An exit whose wallet debit updates no row (`Balance < fare`) rolls the whole transaction back:
   the trip stays `InProgress` and the response is the insufficient-balance 400.
-- An exit with no `InProgress` journey is rejected with "No active journey found".
+- An exit with no `InProgress` journey is rejected with "No active journey found", unless a legacy Redis key `{rapidPassId}`
+  with `Gate = Entry` exists: then the exit writes the `InProgress` row from it first (transition fallback, ADR 0004).
+  The key is removed after any successful exit.
 - A scan whose station id does not exist is rejected with 400 "Invalid station" before any write; no repeat
   marker is set.
 - A repeat scan of the same id at the same gate type within 10 seconds of a successful scan is rejected with "Already

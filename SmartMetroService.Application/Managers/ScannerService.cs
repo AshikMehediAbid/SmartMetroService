@@ -144,6 +144,7 @@ public class ScannerService : IScannerService
     private async Task CloseRapidPassJourneyAsync(RapidPass rapidPass, Guid walletId, int stationId)
     {
         var open = await _unitOfWork.JourneyRepository.GetOpenJourneyForRapidPassAsync(rapidPass.Id)
+            ?? await MaterializeLegacyRapidPassTripAsync(rapidPass)
             ?? throw new ValidationException(NoActiveRapidPassMessage);
 
         var fare = await FareBetweenAsync(open.FromStationId, stationId);
@@ -163,6 +164,8 @@ public class ScannerService : IScannerService
         }
 
         await transaction.CommitAsync();
+
+        await RemoveLegacyRapidPassEntryAsync(rapidPass.Id);
     }
 
     private async Task<int> FareBetweenAsync(int fromStationId, int toStationId)
@@ -173,6 +176,148 @@ public class ScannerService : IScannerService
             throw new Exception("Unable to calculate journey fare");
 
         return fare[0].Fare;
+    }
+
+    // Transition fallback for trips opened before ADR 0004; remove after one day in production (#56 follow-up).
+    // The legacy open trip lives in Redis, so the exit writes it as an InProgress row before it closes it.
+    private async Task<Journey?> MaterializeLegacyRapidPassTripAsync(RapidPass rapidPass)
+    {
+        var entry = await ReadLegacyRapidPassEntryAsync(rapidPass.Id);
+
+        if (entry is null)
+            return null;
+
+        var journey = new Journey
+        {
+            UserId = rapidPass.UserId,
+            TicketType = TicketType.RapidPass,
+            RapidPassId = rapidPass.Id,
+            FromStationId = entry.StationId,
+            ToStationId = entry.StationId,
+            Fare = 0,
+            StartAt = entry.EntryTime,
+            EndAt = null,
+            JourneyStatus = JourneyStatus.InProgress
+        };
+
+        await _unitOfWork.JourneyRepository.AddAsync(journey);
+
+        try
+        {
+            await _unitOfWork.CompleteAsync();
+        }
+        catch (JourneyConflictException)
+        {
+            // A concurrent exit materialized the trip first; continue with its open row.
+            return await _unitOfWork.JourneyRepository.GetOpenJourneyForRapidPassAsync(rapidPass.Id);
+        }
+
+        // A concurrent exit may have closed this same trip between our cache read and our insert.
+        // Withdraw the new row so the trip is charged once.
+        if (await _unitOfWork.JourneyRepository.HasCompletedRapidPassTripStartedAtAsync(rapidPass.Id, entry.EntryTime))
+        {
+            await _unitOfWork.JourneyRepository.DeleteOpenJourneyAsync(journey.Id);
+            return null;
+        }
+
+        _logger.LogWarning("legacy RapidPass trip materialized");
+        return journey;
+    }
+
+    // Transition fallback for trips opened before ADR 0004; remove after one day in production (#56 follow-up).
+    // Redis is advisory here: a failed read or an unknown station means the trip is treated as absent.
+    private async Task<LegacyRapidPassEntry?> ReadLegacyRapidPassEntryAsync(Guid rapidPassId)
+    {
+        string? cached;
+        try
+        {
+            cached = await _cache.GetStringAsync(rapidPassId.ToString());
+        }
+        catch (Exception ex)
+        {
+            LogCacheFailure("legacy trip read", ex);
+            return null;
+        }
+
+        if (cached is null)
+            return null;
+
+        LegacyRapidPassEntry? entry;
+        try
+        {
+            entry = JsonSerializer.Deserialize<LegacyRapidPassEntry>(cached);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (entry is null || !string.Equals(entry.Gate, "Entry", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (await _unitOfWork.StationRepository.GetStationByIdAsync(entry.StationId) is null)
+            return null;
+
+        return entry;
+    }
+
+    // Transition fallback for trips opened before ADR 0004; remove after one day in production (#56 follow-up).
+    // Any successful RapidPass exit ends the trip, so a leftover key cannot charge a later exit. Advisory.
+    private async Task RemoveLegacyRapidPassEntryAsync(Guid rapidPassId)
+    {
+        try
+        {
+            await _cache.RemoveAsync(rapidPassId.ToString());
+        }
+        catch (Exception ex)
+        {
+            LogCacheFailure("legacy trip removal", ex);
+        }
+    }
+
+    // Transition fallback for tickets InUse before ADR 0004 (#56 follow-up). Such a ticket has no journey row;
+    // the exit writes its trip first, with the values the entry would have written.
+    private async Task<Journey?> MaterializeLegacyOneTimeTripAsync(Ticket ticket, int exitStationId)
+    {
+        if (await _unitOfWork.JourneyRepository.AnyJourneyForTicketAsync(ticket.Id))
+            return null;
+
+        var fromStationId = ticket.FromStationId ?? exitStationId;
+        var journey = new Journey
+        {
+            UserId = ticket.UserId,
+            TicketType = TicketType.SingleJourney,
+            TicketId = ticket.Id,
+            FromStationId = fromStationId,
+            ToStationId = fromStationId,
+            Fare = ticket.Fare,
+            StartAt = ticket.UpdatedAt == default ? DateTime.UtcNow : ticket.UpdatedAt.ToUniversalTime(),
+            EndAt = null,
+            JourneyStatus = JourneyStatus.InProgress
+        };
+
+        await _unitOfWork.JourneyRepository.AddAsync(journey);
+
+        try
+        {
+            await _unitOfWork.CompleteAsync();
+        }
+        catch (JourneyConflictException)
+        {
+            // A concurrent exit materialized the trip first; continue with its open row.
+            return await _unitOfWork.JourneyRepository.GetOpenJourneyForTicketAsync(ticket.Id);
+        }
+
+        _logger.LogWarning("legacy one-time trip materialized");
+        return journey;
+    }
+
+    // The pre-ADR 0004 Redis value for an open RapidPass trip, written by master with default JSON settings.
+    private sealed class LegacyRapidPassEntry
+    {
+        public int StationId { get; set; }
+        public DateTime EntryTime { get; set; }
+        public string Gate { get; set; } = string.Empty;
     }
 
     private async Task HandleSingleJourneyTicket(QrPayload qrPayload, QrCodeRequest qrCodeRequest)
@@ -287,6 +432,7 @@ public class ScannerService : IScannerService
         }
 
         var open = await _unitOfWork.JourneyRepository.GetOpenJourneyForTicketAsync(ticket.Id)
+            ?? await MaterializeLegacyOneTimeTripAsync(ticket, stationId)
             ?? throw new ValidationException(NoActiveTicketMessage);
 
         // The journey is completed and the ticket marked Used in one transaction; a lost race rolls both back.

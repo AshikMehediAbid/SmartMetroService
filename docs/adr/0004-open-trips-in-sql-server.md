@@ -24,7 +24,10 @@ entry was refused for 24 h. The scanner could not clear the key.
   400. If there is no open row, the scan gets "No active journey found".
 - Redis keeps only the repeat-scan marker `scan:{id}:{entry|exit}` (10 s, both gate types, both ticket types), set only
   after a successful scan. Redis is advisory: a Redis failure logs a warning and never fails, double-charges or blocks a
-  scan. There is no transition fallback, as there were no open trips at deploy.
+  scan. Trips open at deploy are materialized at exit (transition fallback, #56 follow-up): a one-time ticket that is
+  `InUse` with no journey row is opened from the ticket (`UpdatedAt` as `StartAt`); a RapidPass with no row is opened
+  from its legacy Redis key `{rapidPassId}`, which any successful exit removes. Remove the RapidPass fallback one day
+  after deploy.
 - A missed exit leaves its `InProgress` row, which blocks the pass with no expiry until Q5 / #58 decide `TimeOut` and
   how the block ends.
 
@@ -35,6 +38,8 @@ entry was refused for 24 h. The scanner could not clear the key.
 ## Consequences
 - The database enforces one open trip per pass and one journey per one-time ticket, and debits a trip's fare once.
 - Redis is optional for correctness; losing it only loses the 10 s repeat guard.
+- Deploy: the migration must be applied with `dotnet ef database update` or an EF bundle (one transaction), never as a
+  hand-run SQL script.
 - A missed exit blocks its pass indefinitely until #58. Each entry adds one insert; `GetFare` cost is #59.
 - Accepted risk: an anonymous entry scan of a copied RapidPass QR opens a trip that blocks the pass until an exit or
   #58 (scanner auth, #23).
