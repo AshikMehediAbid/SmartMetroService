@@ -31,6 +31,7 @@ public enum TicketStatus
     InUse = 4,
 }
 
+// These values are stored in Journeys.TicketType and checked by CK_Journeys_TicketType_Id. Never renumber.
 public enum TicketType
 {
     SingleJourney = 1,

@@ -88,6 +88,17 @@ public class MyApplicationDbContext : DbContext
         entity.Property(x => x.JourneyStatus)
             .IsRequired();
 
+        entity.Property(x => x.TicketType)
+            .IsRequired();
+
+        entity.HasOne(x => x.Ticket)
+            .WithMany(x => x.Journeys)
+            .HasForeignKey(x => x.TicketId);
+
+        entity.ToTable(t => t.HasCheckConstraint(
+            "CK_Journeys_TicketType_Id",
+            "([TicketType] = 2 AND [RapidPassId] IS NOT NULL AND [TicketId] IS NULL) OR ([TicketType] = 1 AND [TicketId] IS NOT NULL AND [RapidPassId] IS NULL)"));
+
         entity.HasOne(x => x.RapidPass)
             .WithMany()
             .HasForeignKey(x => x.RapidPassId)
@@ -108,6 +119,14 @@ public class MyApplicationDbContext : DbContext
         entity.HasIndex(x => x.UserId);
 
         entity.HasIndex(x => x.RapidPassId);
+
+        // One journey per one-time ticket. The filter lets RapidPass journeys (TicketId NULL) repeat.
+        entity.HasIndex(x => x.TicketId).IsUnique().HasDatabaseName(JourneyIndexNames.TicketId).HasFilter("[TicketId] IS NOT NULL");
+
+        // One open trip per RapidPass: a second InProgress row for the same pass is rejected. Completed journeys repeat.
+        entity.HasIndex(new[] { nameof(Journey.RapidPassId) }, JourneyIndexNames.RapidPassOpen)
+            .IsUnique()
+            .HasFilter("[RapidPassId] IS NOT NULL AND [JourneyStatus] = 2");
 
         entity.HasIndex(x => x.JourneyStatus);
 

@@ -7,11 +7,11 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 ## Money and fares
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
-| M1 | A journey's fare is computed on the server from station order, station distances and `Settings`; a client-supplied amount is never used for a journey. | `PaymentService.CompletePaymentAsync` overwrites `Amount` for `SingleJourney`; `ScannerService` computes RapidPass fares | 🟡 |
+| M1 | A journey's fare is computed on the server from station order, station distances and `Settings`; a client-supplied amount is never used for a journey. | `PaymentService.CompletePaymentAsync` overwrites `Amount` for `SingleJourney`; `ScannerService` computes RapidPass fares; a single-journey exit takes `Ticket.Fare` | 🟡 |
 | M2 | A wallet recharge amount is greater than zero. | `PaymentService.CompletePaymentAsync`, `WalletService.IncreaseWalletBalanceAsync` | 🟡 |
 | M3 | Money is exact: `decimal` in code, `decimal(18,2)` in SQL Server, BDT. | `Payment.Amount` only; fares are `int`, wallet balance is `double` | 🔴 G6 |
-| M4 | A wallet balance never goes negative. | balance checks before debit (wallet purchase, RapidPass exit), not atomic with the debit | 🔴 G10 |
-| M5 | A wallet debit is saved together with the ticket or journey it pays for; a credit together with the `Paid` payment it comes from. | RapidPass exit: one save ✅; wallet purchase and recharge: separate saves | 🔴 G10 |
+| M4 | A wallet balance never goes negative. | RapidPass exit: conditional debit (`WHERE Balance >= fare`) ✅; wallet purchase: balance check then debit, not conditional | 🔴 G10 |
+| M5 | A wallet debit is saved together with the ticket or journey it pays for; a credit together with the `Paid` payment it comes from. | RapidPass exit: the journey close and the debit are one transaction ✅; wallet purchase and recharge: separate saves | 🔴 G10 |
 | M6 | Each user has at most one wallet and at most one RapidPass. | code paths create one if missing; no unique index on `UserWallets.UserId` or `RapidPasses.UserId` | 🔴 G10 |
 | M7 | A fare is whole taka: `ceil(max(UnitFare × distance, MinimumFare) / 10) × 10`, computed in `decimal` (ADR 0002). | `FareCalculator` (pure) used by `StationService.GetFare`; unit tests and chart/purchase integration tests | ✅ |
 
@@ -26,11 +26,14 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 ## Tickets, RapidPass, scanning
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
-| T1 | A single-journey ticket is accepted at most once for entry and once for exit; `Used` and `Expired` are terminal. | `ScannerService` status checks | 🟡 |
+| T1 | A single-journey ticket is accepted at most once for entry and once for exit; `Used` and `Expired` are terminal; its one journey is written `InProgress` at entry and closed at exit in the same transaction as the conditional `Used` update. | unique filtered index `IX_Journeys_TicketId` (T7); conditional `Used` and close in one transaction; repeat-scan rule (10 s, ADR 0004); scanner integration tests incl. concurrent entries | ✅ |
 | T2 | Entry and exit are accepted only at stations between the ticket's from and to station. | `ScannerService` station-order checks | 🟡 |
-| T3 | A RapidPass exit is charged only with a recorded entry, and charges the fare between entry and exit stations. | Redis entry check + `GetFare` | 🟡 |
+| T3 | A RapidPass exit is charged only for its open (`InProgress`) journey, once, and charges the fare between entry and exit stations. | conditional close (`WHERE JourneyStatus = InProgress`) and conditional debit in one transaction; `GetFare`; concurrency tests (ADR 0004). A missed exit is not handled (Q5, #58) | ✅ |
 | T4 | A QR payload carries only id, expiry and type, encrypted; a forged or altered QR is rejected. | AES encryption; no integrity check (MAC), fixed IV | 🔴 G12 |
 | T5 | Ticket expiry is compared in one time base. | creation uses local time, the list endpoint compares with UTC | 🔴 G8 |
+| T6 | Each journey has exactly one of `RapidPassId` / `TicketId`, matching its `TicketType`. | `CK_Journeys_TicketType_Id` CHECK constraint + tests | ✅ |
+| T7 | A one-time ticket has at most one journey; a RapidPass journey has no `TicketId`, so RapidPass journeys may repeat. | unique filtered index `IX_Journeys_TicketId` (`WHERE TicketId IS NOT NULL`) + tests | ✅ |
+| T8 | A RapidPass has at most one open (`InProgress`) journey. | unique filtered index `IX_Journeys_RapidPassId_Open` (`RapidPassId` WHERE `JourneyStatus = InProgress`) + concurrent-entry tests | ✅ |
 
 ## Identity and ownership
 | # | Invariant | Enforcement | Status |

@@ -4,6 +4,8 @@ public class Journey
 {
     public int Id { get; set; }
     public Guid UserId { get; set; }
+    public TicketType TicketType { get; set; }
+    public Guid? TicketId { get; set; }
     public Guid? RapidPassId { get; set; }
 
     public int FromStationId { get; set; }
@@ -24,6 +26,7 @@ public class Journey
 
 }
 
+// These values are used in the IX_Journeys_RapidPassId_Open filter ([JourneyStatus] = 2). Never renumber.
 public enum JourneyStatus
 {
     Complete = 1,

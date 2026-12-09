@@ -8,6 +8,7 @@ using SmartMetroService.Application.Models;
 using SmartMetroService.Storage.Repositories;
 using SmartMetroService.Storage.Seeding;
 using SmartMetroService.Storage.Sql;
+using StackExchange.Redis;
 using System.Text.Json.Serialization;
 
 namespace SmartMetroService.Api.Configurations;
@@ -70,7 +71,14 @@ public static class DependencyConfig
 
         services.AddStackExchangeRedisCache(options =>
         {
-            options.Configuration = configuration.GetConnectionString("Redis") ?? "localhost:6379";
+            // Redis is advisory (ADR 0004), so it must fail fast.
+            var redisOptions = ConfigurationOptions.Parse(configuration.GetConnectionString("Redis") ?? "localhost:6379");
+            redisOptions.AbortOnConnectFail = false;
+            redisOptions.ConnectTimeout = 1000;
+            redisOptions.SyncTimeout = 500;
+            redisOptions.AsyncTimeout = 500;
+            redisOptions.ConnectRetry = 0;
+            options.ConfigurationOptions = redisOptions;
         });
 
         // Add CORS policy

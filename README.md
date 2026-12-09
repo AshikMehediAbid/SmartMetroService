@@ -50,7 +50,7 @@ How it fits together:
 Prerequisites
 - .NET SDK matching the solution target (see each .csproj for TargetFramework, e.g. `net10.0`)
 - SQL Server (or a compatible SQL Server instance)
-- (Optional) Redis if you want to enable Redis caching
+- Redis (optional for correctness: it holds only the 10 s repeat-scan marker; gates work without it)
 - (Optional) dotnet-ef tool for migrations: `dotnet tool install --global dotnet-ef`
 
 1. Clone the repo

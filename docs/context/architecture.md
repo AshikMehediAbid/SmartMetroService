@@ -32,7 +32,8 @@ another (`PaymentService` calls `StationService`, `WalletService`, `TicketServic
 2. A controller binds a DTO, reads the caller from `User` (`ClaimTypes.Email`, or `sub` for logout), calls one manager
    and maps the result to `ApiResponse<T>` or a plain object (see `api-conventions.md`).
 3. A manager loads and changes entities through `IUnitOfWork` repositories, then calls `CompleteAsync()`
-   (`SaveChangesAsync`). There is no explicit transaction anywhere; each `CompleteAsync` is its own transaction.
+   (`SaveChangesAsync`). Each `CompleteAsync` is its own transaction, except the gate exit, which runs in one explicit
+   transaction through `IUnitOfWork` (ADR 0004).
 
 ## Authentication
 
@@ -73,11 +74,18 @@ AamarPay later posts the browser back to `api/payment/success|fail|cancel` with 
 
 **Scan a QR at a gate** (`POST api/scanner/qr-data`, anonymous): decrypt the payload (AES, key and IV from
 `EncryptionKey`), then by `QrType`:
-- `SingleJourney`: `Fresh` + entry gate inside the ticket's route → `InUse`; `InUse` + exit gate inside the route →
-  `Used`; expired, used or wrong gate → error.
-- `RapidPass`: wallet balance ≥ `MinimumFare` required. Entry → store `{StationId, EntryTime}` in Redis under the
-  RapidPass id for one day. Exit → read the entry, compute the fare, require balance ≥ fare, add a `Journey`
-  (`Complete`), debit the wallet (one save), remove the Redis key.
+- `SingleJourney`: `Fresh` + entry gate inside the ticket's route → one save writes an `InProgress` `Journey` (entry
+  station, `StartAt` UTC, `Fare = Ticket.Fare`) and sets the ticket `InUse`; `InUse` + exit gate inside the route → one
+  transaction closes the journey (`Complete`) and sets the ticket `Used`, both conditional; no open journey at exit →
+  "No active journey found"; expired, used or wrong gate → error.
+- `RapidPass`: wallet balance ≥ `MinimumFare` required. Entry → an `InProgress` `Journey` is inserted; the unique index
+  `IX_Journeys_RapidPassId_Open` rejects a second open trip ("Already inside"). Exit → one transaction: conditional close
+  of the open row (exit station, `EndAt`, fare from `GetFare`), then a conditional debit (`Balance >= fare`). No
+  open row → "No active journey found"; close updates no row → "Already scanned"; debit updates no row → rollback, trip
+  stays open.
+- Both ticket types: a repeat scan of the same id at the same gate type within 10 s of a successful scan is rejected
+  (400, "Already scanned"). The 10 s marker `scan:{id}:{entry|exit}` is the only Redis key; it is set only after a
+  successful scan, and a Redis failure is logged as a warning and never fails a scan (ADR 0004).
 
 **RapidPass** (`GET/PUT api/tickets/rapidpass`): one per user, created on first request; the QR is regenerated with a
 1-day expiry when expired (GET) or on demand (PUT).
@@ -89,7 +97,7 @@ AamarPay later posts the browser back to `api/payment/success|fail|cancel` with 
 | Key | Used by | Notes |
 | --- | --- | --- |
 | `ConnectionStrings:DefaultConnection` | DbContext | user secrets locally; tests override it with `SMARTMETRO_TEST_DB` |
-| `ConnectionStrings:Redis` | `IDistributedCache` | defaults to `localhost:6379` |
+| `ConnectionStrings:Redis` | `IDistributedCache` | defaults to `localhost:6379`; fails fast (1 s connect, 0.5 s per call, no retry) because Redis is advisory (ADR 0004) |
 | `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience` | own JWT | key must be ≥ 32 bytes for HS256 |
 | `Keycloak:Issuer`, `Keycloak:Audience` | Keycloak scheme | |
 | `Email:*` | `EmailService` (SMTP) | OTP and password-recovery mail |

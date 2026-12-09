@@ -26,4 +26,12 @@ public class WalletRepository : Repository<UserWallet>, IWalletRepository
 
         return balance;
     }
+
+    public Task<int> TryDebitAsync(Guid walletId, double amount)
+    {
+        return _dbSet
+            .Where(w => w.Id == walletId && w.Balance >= amount)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(w => w.Balance, w => w.Balance - amount));
+    }
 }
