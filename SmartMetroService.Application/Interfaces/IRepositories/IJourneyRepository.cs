@@ -17,4 +17,10 @@ public interface IJourneyRepository : IRepository<Journey>
     // TEMP (#56 transition): remove with the RapidPass fallback, 1 day after deploy (ADR 0004)
     // True when the RapidPass has a Complete journey that started at this instant.
     Task<bool> HasCompletedRapidPassTripStartedAtAsync(Guid rapidPassId, DateTime startAt);
+
+    // Read-only. fromUtc is inclusive and toUtc exclusive on StartAt; both must already be UTC.
+    Task<(List<Journey> Items, int TotalCount)> GetJourneysOfUserAsync(Guid userId, TicketType? ticketType, DateTime? fromUtc, DateTime? toUtc, int page, int pageSize);
+
+    // Read-only. Null when the journey does not exist or belongs to another user.
+    Task<Journey?> GetJourneyOfUserAsync(Guid userId, int journeyId);
 }

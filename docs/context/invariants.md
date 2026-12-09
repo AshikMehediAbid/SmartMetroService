@@ -39,7 +39,7 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
 | I1 | The caller is taken from the token, never from request data. | controllers read `User`; `PaymentController` checks body e-mail = token e-mail | 🟡 |
-| I2 | A user reaches only their own tickets, payments, wallet, RapidPass and journeys; another user's → 404. | wallet, ticket list, RapidPass: scoped by token ✅ in code; ticket PDF and payment status: not scoped | 🔴 G5 |
+| I2 | A user reaches only their own tickets, payments, wallet, RapidPass and journeys; another user's → 404. | wallet, ticket list, RapidPass: scoped by token ✅ in code; journey history: scoped by token ✅ (`JourneyHistoryTests`); ticket PDF and payment status: not scoped | 🔴 G5 |
 | I3 | Station and settings changes require the `Admin` role. | settings ✅ (`AdminController`); station create/update/delete anonymous | 🔴 G4 |
 | I4 | Passwords are stored only as BCrypt hashes; refresh tokens only as SHA-256 hashes. | `AccountService`, `ProfileService` | 🟡 |
 | I5 | E-mail and phone number identify at most one user. | checked in `RegisterNewUserAsync`; no unique index | 🔴 G10 |

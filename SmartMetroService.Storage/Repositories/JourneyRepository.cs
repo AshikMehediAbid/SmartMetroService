@@ -48,4 +48,53 @@ public class JourneyRepository : Repository<Journey>, IJourneyRepository
         return _dbSet.AnyAsync(j =>
             j.RapidPassId == rapidPassId && j.JourneyStatus == JourneyStatus.Complete && j.StartAt == startAt);
     }
+
+    public async Task<(List<Journey> Items, int TotalCount)> GetJourneysOfUserAsync(Guid userId, TicketType? ticketType, DateTime? fromUtc, DateTime? toUtc, int page, int pageSize)
+    {
+        var query = _dbSet.AsNoTracking().Where(j => j.UserId == userId);
+
+        if (ticketType is not null)
+        {
+            query = query.Where(j => j.TicketType == ticketType.Value);
+        }
+
+        if (fromUtc is not null)
+        {
+            query = query.Where(j => j.StartAt >= fromUtc.Value);
+        }
+
+        if (toUtc is not null)
+        {
+            query = query.Where(j => j.StartAt < toUtc.Value);
+        }
+
+        var totalCount = await query.CountAsync();
+
+        // The offset can overflow int for a huge page number; a skip past the last row has no rows to return.
+        var skip = (long)(page - 1) * pageSize;
+        if (skip >= totalCount)
+        {
+            return ([], totalCount);
+        }
+
+        var items = await query
+            .Include(j => j.FromStation)
+            .Include(j => j.ToStation)
+            .OrderByDescending(j => j.StartAt)
+            .ThenByDescending(j => j.Id)
+            .Skip((int)skip)
+            .Take(pageSize)
+            .ToListAsync();
+
+        return (items, totalCount);
+    }
+
+    public Task<Journey?> GetJourneyOfUserAsync(Guid userId, int journeyId)
+    {
+        return _dbSet
+            .AsNoTracking()
+            .Include(j => j.FromStation)
+            .Include(j => j.ToStation)
+            .FirstOrDefaultAsync(j => j.UserId == userId && j.Id == journeyId);
+    }
 }
