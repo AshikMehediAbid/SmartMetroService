@@ -82,7 +82,7 @@ namespace SmartMetroService.Storage.Migrations
                         .IsUnique()
                         .HasFilter("[RapidPassId] IS NOT NULL AND [JourneyStatus] = 2");
 
-                    b.ToTable("Journeys", t =>
+                    b.ToTable("Journeys", null, t =>
                         {
                             t.HasCheckConstraint("CK_Journeys_TicketType_Id", "([TicketType] = 2 AND [RapidPassId] IS NOT NULL AND [TicketId] IS NULL) OR ([TicketType] = 1 AND [TicketId] IS NOT NULL AND [RapidPassId] IS NULL)");
                         });
@@ -152,7 +152,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("Payments");
+                    b.ToTable("Payments", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.RapidPass", b =>
@@ -181,7 +181,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("RapidPasses");
+                    b.ToTable("RapidPasses", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.Settings", b =>
@@ -209,7 +209,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Settings");
+                    b.ToTable("Settings", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.Station", b =>
@@ -251,7 +251,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasKey("StationId");
 
-                    b.ToTable("Stations");
+                    b.ToTable("Stations", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.StationDistance", b =>
@@ -286,7 +286,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasIndex("ToStationId");
 
-                    b.ToTable("StationDistances");
+                    b.ToTable("StationDistances", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.Ticket", b =>
@@ -340,7 +340,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("Tickets");
+                    b.ToTable("Tickets", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.Token", b =>
@@ -381,7 +381,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("RefreshTokens");
+                    b.ToTable("RefreshTokens", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.User", b =>
@@ -426,7 +426,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Users");
+                    b.ToTable("Users", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.UserOTP", b =>
@@ -456,7 +456,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("UserOtps");
+                    b.ToTable("UserOtps", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.UserWallet", b =>
@@ -483,7 +483,7 @@ namespace SmartMetroService.Storage.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("UserWallets");
+                    b.ToTable("UserWallets", (string)null);
                 });
 
             modelBuilder.Entity("SmartMetroService.Domain.Entities.Journey", b =>
