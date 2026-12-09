@@ -14,5 +14,6 @@ DTOs, or from `/openapi/v1.json` on a Development host. Conventions that hold fo
   [`_CONTRACT_TEMPLATE.md`](./_CONTRACT_TEMPLATE.md).
 - No index here; `ls`.
 
-No contracts exist yet. The first candidates, because their traps are easy to miss, are the payment flow (purchase
-returns a URL or `null`; callbacks redirect to `BaseFeUrl` with `status`), the refresh-token cookie, and the scanner.
+The first contract is [`journeys-history.md`](./journeys-history.md). The remaining candidates, because their traps are
+easy to miss, are the payment flow (purchase returns a URL or `null`; callbacks redirect to `BaseFeUrl` with `status`),
+the refresh-token cookie, and the scanner.

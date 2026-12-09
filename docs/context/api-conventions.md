@@ -50,6 +50,8 @@ How the HTTP surface works today, and the rules for new or changed routes. Shape
 | `POST api/account/Verify-otp`, `POST api/account/resend-otp` | anonymous | |
 | `POST api/account/keycloak-user` | `[Authorize]` | roles from the body (G5) |
 | `GET/PUT api/admin/settings` | `Admin` | binds the `Settings` entity (G11) |
+| `GET api/journeys` | `[Authorize]` | scoped to the caller; paged (`page`, `pageSize` ≤ 100), filters `ticketType`, `from`/`to` on start time |
+| `GET api/journeys/{id}` | `[Authorize]` | scoped to the caller; another user's → 404 |
 | `POST api/payment` | `[Authorize]` | body e-mail must match the token |
 | `POST api/payment/success|fail|cancel` | anonymous (AamarPay) | form field `mer_txnid`; redirect |
 | `GET api/payment/status/{merTxnId}` | `[Authorize]` | not scoped to the caller (G5) |
