@@ -27,6 +27,7 @@ public static class DependencyConfig
         services.AddScoped<IWalletService, WalletService>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<ITicketService, TicketService>();
+        services.AddScoped<IJourneyService, JourneyService>();
         services.AddScoped<IEncryptionService, EncryptionService>();
         services.AddScoped<IQrCodeService, QrCodeService>();
         services.AddScoped<IPdfService, PdfService>();
