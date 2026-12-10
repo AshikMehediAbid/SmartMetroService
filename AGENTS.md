@@ -266,8 +266,9 @@ Server: `.github/workflows/ci.yml` runs `scripts/ci.sh --build-only` on every PR
 ### Tickets, RapidPass and scanning
 - A QR payload is the AES-encrypted JSON of `QrPayload` (ticket id, expiry, type) only. No personal data in a QR.
 - Single-journey tickets follow `docs/context/state-machines.md`: `Fresh` → `InUse` (entry scan inside the route) →
-  `Used` (exit scan); `Fresh`/`InUse` past `ExpiryTime` → `Expired`. `Used` and `Expired` are terminal; a ticket is
-  never accepted twice.
+  `Used` (exit scan); `Fresh` past `ExpiryTime` → `Expired`. `ExpiryTime` is checked at entry only: the exit must come
+  within 100 minutes of the entry scan, else it is rejected and the ticket stays `InUse` (station office). `Used` and
+  `Expired` are terminal; a ticket is never accepted twice.
 - RapidPass: the entry scan inserts an `InProgress` `Journey` (unique index `IX_Journeys_RapidPassId_Open`); the exit
   scan closes it and debits the wallet in one transaction, both conditional.
 - Every trip is one `Journey` with its ticket type and id; a RapidPass is not accepted at an entry gate again until

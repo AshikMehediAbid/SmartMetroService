@@ -13,6 +13,9 @@ public class ScannerService : IScannerService
 {
     private static readonly TimeSpan RepeatScanWindow = TimeSpan.FromSeconds(10);
 
+    // A single-journey passenger must exit within this time of the entry scan.
+    private static readonly TimeSpan MaxTripDuration = TimeSpan.FromMinutes(100);
+
     private const string RepeatScanMessage = "Already scanned. Please pass through.";
     private const string AlreadyInsideMessage = "Already inside. Please scan at the exit gate.";
     private const string NoActiveRapidPassMessage = "No active journey found for this rapid pass";
@@ -20,6 +23,8 @@ public class ScannerService : IScannerService
     private const string InsufficientBalanceMessage = "Insufficient Balance. Please recharge your wallet. Thank You!";
     private const string TicketExitGateMessage = "Scan your Qr ticket in the Exit Gate. Thank you";
     private const string InvalidStationMessage = "Invalid station";
+    private const string TripTimeLimitExceededMessage =
+        "You have exceeded the 100-minute travel time limit. Please contact the station office.";
 
     private readonly IEncryptionService _encryptionService;
     private readonly ITicketService _ticketService;
@@ -360,6 +365,9 @@ public class ScannerService : IScannerService
             JourneyStatus = JourneyStatus.InProgress
         };
 
+        // An overstayed exit is rejected before the row is written, so a rejected legacy exit saves nothing.
+        EnsureWithinTripTimeLimit(journey.StartAt);
+
         await _unitOfWork.JourneyRepository.AddAsync(journey);
 
         try
@@ -474,14 +482,6 @@ public class ScannerService : IScannerService
 
     private async Task HandleInUseTicket(Ticket ticket, int stationId, string gate)
     {
-        if (ticket.ExpiryTime < DateTime.Now)
-        {
-            ticket.ExpiryTime = DateTime.Now;
-            await _unitOfWork.CompleteAsync();
-
-            throw new Exception("This ticket has already expired. Please contact the help desk.");
-        }
-
         if (gate == "Entry")
         {
             throw new Exception("Scan your Qr ticket in the Exit Gate. Thank you");
@@ -503,6 +503,8 @@ public class ScannerService : IScannerService
             ?? await MaterializeLegacyOneTimeTripAsync(ticket, stationId)
             ?? throw new ValidationException(NoActiveTicketMessage);
 
+        EnsureWithinTripTimeLimit(open.StartAt);
+
         // The journey is completed and the ticket marked Used in one transaction; a lost race rolls both back.
         await using var transaction = await _unitOfWork.BeginTransactionAsync();
 
@@ -519,6 +521,15 @@ public class ScannerService : IScannerService
         }
 
         await transaction.CommitAsync();
+    }
+
+    // Inside the gates the ticket's ExpiryTime no longer applies: the trip must end within the time limit.
+    // An overstayed trip is left open (ticket InUse) for the station office to resolve.
+    // StartAt is stored as UTC by every writer but read back with Kind Unspecified, hence SpecifyKind.
+    private static void EnsureWithinTripTimeLimit(DateTime startAtUtc)
+    {
+        if (DateTime.UtcNow - DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc) > MaxTripDuration)
+            throw new ValidationException(TripTimeLimitExceededMessage);
     }
 
     // An unknown station would otherwise reach the database and fail on a foreign key.

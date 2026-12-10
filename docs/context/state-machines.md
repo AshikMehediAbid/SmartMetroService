@@ -10,17 +10,18 @@ in the same PR. Statuses are stored as `int` (enums) or `nvarchar` (payment); th
             entry scan, station inside route       exit scan, station inside route
   Fresh ───────────────────────────────────> InUse ───────────────────────────────> Used
     │                                          │
-    │ ExpiryTime passed                        │ ExpiryTime passed (on scan)
+    │ ExpiryTime passed                        │ exit more than 100 min after entry
     ▼                                          ▼
-  Expired                                   (scan rejected; status not changed — see note)
+  Expired                                   (exit rejected; stays InUse — see note)
 ```
 
 | From | Event | To | Where |
 | --- | --- | --- | --- |
 | — | purchase completes (wallet or verified online payment) | `Fresh`, `ExpiryTime = now + 2 days` | `TicketService.GenerateQrTicketAsync` |
 | `Fresh` | entry-gate scan at a station between the ticket's from and to; one save writes the `InProgress` journey (entry station, `StartAt` UTC, fare = `Ticket.Fare`) and sets the ticket `InUse` | `InUse` | `ScannerService.HandleFreshTicket` |
-| `InUse` | exit-gate scan at a station between from and to; one transaction closes the open journey (conditional on `InProgress`; exit station, `EndAt` UTC, `Complete`) and sets the ticket `Used` (conditional) | `Used` | `ScannerService.HandleInUseTicket` |
+| `InUse` | exit-gate scan at a station between from and to, within 100 minutes of the journey's `StartAt`; one transaction closes the open journey (conditional on `InProgress`; exit station, `EndAt` UTC, `Complete`) and sets the ticket `Used` (conditional) | `Used` | `ScannerService.HandleInUseTicket` |
 | `Fresh` | listing the user's tickets after `ExpiryTime` | `Expired` | `TicketRepository.MarkOldFreshTicketsAsExpiredAsync` |
+| `InUse` | exit-gate scan more than 100 minutes after the journey's `StartAt` | rejected, "please contact the station office"; ticket stays `InUse`, journey stays `InProgress` | `ScannerService.HandleInUseTicket` |
 | `Used`, `Expired` | any scan | rejected | `ScannerService.HandleSingleJourneyTicket` |
 
 Rules: `Used` and `Expired` are terminal. A `Fresh` ticket scanned at an exit gate, or an `InUse` ticket at an entry
@@ -31,11 +32,14 @@ A one-time ticket has at most one journey (unique `IX_Journeys_TicketId`), so a 
 with no `InProgress` journey is rejected with "No active journey found", except for the transition fallback below.
 
 Transition fallback (ADR 0004, #56 follow-up): an `InUse` ticket with no journey row at all was opened before the deploy;
-its exit writes the `InProgress` row first (`StartAt` = `UpdatedAt` in UTC, `Fare = Ticket.Fare`), then closes it as above.
+its exit writes the `InProgress` row first (`StartAt` = `UpdatedAt` in UTC, `Fare = Ticket.Fare`), then closes it as above. The 100-minute
+limit is checked against that `StartAt` before the row is written, so a rejected overstay writes nothing.
 
-Note: when a scan finds a `Fresh` or `InUse` ticket past `ExpiryTime`, the code sets `ExpiryTime = now` and rejects
-the scan but leaves the status as it was. An `InUse` ticket that expires inside the network stays `InUse`. Whether it
-should become `Expired`, and what an expired passenger inside the gates must do, is open question Q4.
+Note: `ExpiryTime` is checked at the entry gate only. When an entry scan finds a `Fresh` ticket past `ExpiryTime`, the
+code sets `ExpiryTime = now` and rejects the scan but leaves the status `Fresh`. Once inside, the ticket's expiry no
+longer matters: the passenger must exit within 100 minutes of the entry scan (the journey's `StartAt`), so a ticket that
+expires during the trip still exits. An exit past the limit is rejected and the passenger goes to the station office;
+the ticket stays `InUse` and its journey `InProgress`, and no endpoint resolves them yet (Q4, closed 2026-12-10).
 
 `InUse` (4) has a higher number than `Expired` (3); do not compare statuses numerically.
 
