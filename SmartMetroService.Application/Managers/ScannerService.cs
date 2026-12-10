@@ -434,14 +434,23 @@ public class ScannerService : IScannerService
 
         var currentStation = await _unitOfWork.StationRepository.GetStationByIdAsync(stationId);
 
+        if(ticket.FromStationId == null || ticket.ToStationId == null)
+        {
+            throw new Exception("Invalid station information.");
+        }
+
         var fromStation = await _unitOfWork.StationRepository.GetStationByIdAsync(ticket.FromStationId ?? 0);
         var toStation = await _unitOfWork.StationRepository.GetStationByIdAsync(ticket.ToStationId ?? 0);
 
+        if (fromStation == null || toStation == null)
+        {
+            throw new Exception("Invalid station information.");
+        }
 
         if (currentStation?.StationOrder < Math.Min(fromStation.StationOrder,toStation.StationOrder) ||
             currentStation?.StationOrder > Math.Max(fromStation.StationOrder, toStation.StationOrder))
         {
-            throw new Exception($"Wrong Entry!! Your Starting point is {ticket.FromStation}");
+            throw new Exception($"Wrong Entry!! Your Starting point is {ticket.FromStation.StationName}");
         }
 
         // The open trip and the InUse status are saved together, so a second concurrent entry changes nothing.
