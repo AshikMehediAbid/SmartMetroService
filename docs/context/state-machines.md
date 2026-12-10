@@ -32,7 +32,8 @@ A one-time ticket has at most one journey (unique `IX_Journeys_TicketId`), so a 
 with no `InProgress` journey is rejected with "No active journey found", except for the transition fallback below.
 
 Transition fallback (ADR 0004, #56 follow-up): an `InUse` ticket with no journey row at all was opened before the deploy;
-its exit writes the `InProgress` row first (`StartAt` = `UpdatedAt` in UTC, `Fare = Ticket.Fare`), then closes it as above.
+its exit writes the `InProgress` row first (`StartAt` = `UpdatedAt` in UTC, `Fare = Ticket.Fare`), then closes it as above. The 100-minute
+limit is checked against that `StartAt` before the row is written, so a rejected overstay writes nothing.
 
 Note: `ExpiryTime` is checked at the entry gate only. When an entry scan finds a `Fresh` ticket past `ExpiryTime`, the
 code sets `ExpiryTime = now` and rejects the scan but leaves the status `Fresh`. Once inside, the ticket's expiry no

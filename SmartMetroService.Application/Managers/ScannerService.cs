@@ -365,6 +365,9 @@ public class ScannerService : IScannerService
             JourneyStatus = JourneyStatus.InProgress
         };
 
+        // An overstayed exit is rejected before the row is written, so a rejected legacy exit saves nothing.
+        EnsureWithinTripTimeLimit(journey.StartAt);
+
         await _unitOfWork.JourneyRepository.AddAsync(journey);
 
         try
@@ -500,10 +503,7 @@ public class ScannerService : IScannerService
             ?? await MaterializeLegacyOneTimeTripAsync(ticket, stationId)
             ?? throw new ValidationException(NoActiveTicketMessage);
 
-        // Inside the gates the ticket's ExpiryTime no longer applies: the trip must end within the time limit.
-        // An overstayed trip is left open (ticket InUse) for the station office to resolve.
-        if (DateTime.UtcNow - open.StartAt > MaxTripDuration)
-            throw new ValidationException(TripTimeLimitExceededMessage);
+        EnsureWithinTripTimeLimit(open.StartAt);
 
         // The journey is completed and the ticket marked Used in one transaction; a lost race rolls both back.
         await using var transaction = await _unitOfWork.BeginTransactionAsync();
@@ -521,6 +521,15 @@ public class ScannerService : IScannerService
         }
 
         await transaction.CommitAsync();
+    }
+
+    // Inside the gates the ticket's ExpiryTime no longer applies: the trip must end within the time limit.
+    // An overstayed trip is left open (ticket InUse) for the station office to resolve.
+    // StartAt is stored as UTC by every writer but read back with Kind Unspecified, hence SpecifyKind.
+    private static void EnsureWithinTripTimeLimit(DateTime startAtUtc)
+    {
+        if (DateTime.UtcNow - DateTime.SpecifyKind(startAtUtc, DateTimeKind.Utc) > MaxTripDuration)
+            throw new ValidationException(TripTimeLimitExceededMessage);
     }
 
     // An unknown station would otherwise reach the database and fail on a foreign key.

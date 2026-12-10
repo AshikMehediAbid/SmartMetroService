@@ -114,6 +114,7 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
     private const string InsufficientBalanceMessage = "Insufficient Balance. Please recharge your wallet. Thank You!";
     private const string InvalidStationMessage = "Invalid station";
     private const string TicketUsedMessage = "This ticket is already been used";
+    private const string TicketExpiredMessage = "This ticket is already expire. Use A new ticket";
     private const string TripTimeLimitExceededMessage =
         "You have exceeded the 100-minute travel time limit. Please contact the station office.";
     private const double StartingBalance = 100;
@@ -1434,12 +1435,65 @@ public class ScannerJourneyTests : IClassFixture<ScannerTestFactory>
         Assert.Equal(HttpStatusCode.BadRequest, exit.StatusCode);
         Assert.Equal(TripTimeLimitExceededMessage, exit.Message);
 
+        // A rejected exit sets no repeat-scan marker: scanning again gives the same answer, not "Already scanned".
+        var retry = await ScanAsync(qr, pallabi, ExitGate);
+        Assert.Equal(HttpStatusCode.BadRequest, retry.StatusCode);
+        Assert.Equal(TripTimeLimitExceededMessage, retry.Message);
+
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
         Assert.Equal(TicketStatus.InUse, (await db.Tickets.SingleAsync(t => t.Id == ticketId)).TicketStatus);
         var journey = await db.Journeys.SingleAsync(j => j.TicketId == ticketId);
         Assert.Equal(JourneyStatus.InProgress, journey.JourneyStatus);
+        Assert.Equal(uttaraNorth, journey.ToStationId);
         Assert.Null(journey.EndAt);
+        Assert.Equal(StartingBalance, (await db.UserWallets.SingleAsync(w => w.UserId == userId.ToString())).Balance, 6);
+    }
+
+    // TEMP (#56 transition): remove with the transition fallback (ADR 0004)
+    [Fact]
+    public async Task SingleJourney_LegacyInUseTicketOlderThan100Minutes_ExitIsRejectedAndNoJourneyIsWritten()
+    {
+        await ResetAndSeedAsync();
+        var userId = await CreateUserWithWalletAsync(StartingBalance);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        var ticketId = await CreateSingleJourneyTicketAsync(userId, TicketStatus.InUse, uttaraNorth, pallabi, fare: 30);
+        await SetTicketUpdatedAtAsync(ticketId, DateTime.Now.AddMinutes(-101));
+        var qr = BuildQrCode(ticketId, TicketType.SingleJourney);
+
+        var exit = await ScanAsync(qr, pallabi, ExitGate);
+
+        Assert.Equal(HttpStatusCode.BadRequest, exit.StatusCode);
+        Assert.Equal(TripTimeLimitExceededMessage, exit.Message);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+        Assert.Equal(TicketStatus.InUse, (await db.Tickets.SingleAsync(t => t.Id == ticketId)).TicketStatus);
+        Assert.Equal(0, await db.Journeys.CountAsync(j => j.TicketId == ticketId));
+    }
+
+    // Entry is now the only place the ticket's ExpiryTime is checked.
+    [Fact]
+    public async Task SingleJourney_EntryWithExpiredFreshTicket_IsRejectedAndNoJourneyIsWritten()
+    {
+        await ResetAndSeedAsync();
+        var userId = await CreateUserWithWalletAsync(StartingBalance);
+        var uttaraNorth = await StationIdAsync(UttaraNorth);
+        var pallabi = await StationIdAsync(Pallabi);
+        var ticketId = await CreateSingleJourneyTicketAsync(userId, TicketStatus.Fresh, uttaraNorth, pallabi, fare: 30);
+        await SetTicketExpiryTimeAsync(ticketId, DateTime.Now.AddMinutes(-1));
+        var qr = BuildQrCode(ticketId, TicketType.SingleJourney);
+
+        var entry = await ScanAsync(qr, uttaraNorth, EntryGate);
+
+        Assert.Equal(HttpStatusCode.BadRequest, entry.StatusCode);
+        Assert.Equal(TicketExpiredMessage, entry.Message);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
+        Assert.Equal(TicketStatus.Fresh, (await db.Tickets.SingleAsync(t => t.Id == ticketId)).TicketStatus);
+        Assert.Equal(0, await db.Journeys.CountAsync(j => j.TicketId == ticketId));
     }
 
     // The ticket's ExpiryTime is checked at entry only; once inside, the 100-minute trip limit decides the exit.
