@@ -34,6 +34,7 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 | T6 | Each journey has exactly one of `RapidPassId` / `TicketId`, matching its `TicketType`. | `CK_Journeys_TicketType_Id` CHECK constraint + tests | ✅ |
 | T7 | A one-time ticket has at most one journey; a RapidPass journey has no `TicketId`, so RapidPass journeys may repeat. | unique filtered index `IX_Journeys_TicketId` (`WHERE TicketId IS NOT NULL`) + tests | ✅ |
 | T8 | A RapidPass has at most one open (`InProgress`) journey. | unique filtered index `IX_Journeys_RapidPassId_Open` (`RapidPassId` WHERE `JourneyStatus = InProgress`) + concurrent-entry tests | ✅ |
+| T9 | A single-journey ticket exits only within 100 minutes of its entry scan (the journey's `StartAt`); its `ExpiryTime` is checked at entry only. A later exit is rejected and changes nothing. | `ScannerService.HandleInUseTicket` (`MaxTripDuration`); scanner integration tests | ✅ |
 
 ## Identity and ownership
 | # | Invariant | Enforcement | Status |

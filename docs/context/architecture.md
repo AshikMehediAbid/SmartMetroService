@@ -77,7 +77,8 @@ AamarPay later posts the browser back to `api/payment/success|fail|cancel` with 
 - `SingleJourney`: `Fresh` + entry gate inside the ticket's route → one save writes an `InProgress` `Journey` (entry
   station, `StartAt` UTC, `Fare = Ticket.Fare`) and sets the ticket `InUse`; `InUse` + exit gate inside the route → one
   transaction closes the journey (`Complete`) and sets the ticket `Used`, both conditional; no open journey at exit →
-  "No active journey found"; expired, used or wrong gate → error.
+  "No active journey found"; exit more than 100 minutes after the journey's `StartAt` → rejected, sent to the station
+  office, nothing changes; expired at entry, used or wrong gate → error.
 - `RapidPass`: wallet balance ≥ `MinimumFare` required. Entry → an `InProgress` `Journey` is inserted; the unique index
   `IX_Journeys_RapidPassId_Open` rejects a second open trip ("Already inside"). Exit → one transaction: conditional close
   of the open row (exit station, `EndAt`, fare from `GetFare`), then a conditional debit (`Balance >= fare`). No

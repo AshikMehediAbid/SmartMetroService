@@ -13,7 +13,7 @@ before building (`harness/playbooks/grilling.md`).
 | **Settings** | The one row of fare settings: `UnitFare` (taka per distance unit) and `MinimumFare`. | `Settings`, `api/admin/settings` |
 | **Fare** | What a journey between two stations costs, in whole taka: `max(UnitFare × distance, MinimumFare)` rounded up to the next 10 (ADR 0002). Always computed on the server. | `StationService.GetFare`, `StationFareDto` |
 | **Wallet** | A user's prepaid balance in BDT ("account balance"). Paid into by online recharge; paid out of by wallet ticket purchases and RapidPass journeys. | `UserWallet` |
-| **Ticket** (single-journey ticket) | A one-time QR ticket for a fixed from/to pair and fare, valid for 2 days. | `Ticket`, `TicketType.SingleJourney` |
+| **Ticket** (single-journey ticket) | A one-time QR ticket for a fixed from/to pair and fare, valid for 2 days to enter. After the entry scan the passenger must exit within 100 minutes (the trip time limit), whatever the expiry. | `Ticket`, `TicketType.SingleJourney` |
 | **RapidPass** | A user's reusable QR (one per user, 1-day QR expiry, refreshable). Each trip is charged from the wallet at exit. Not a ticket row: a separate entity. | `RapidPass`, `TicketType.RapidPass` |
 | **Journey** | Every trip, for either ticket type: from, to, fare, start and end time, and the ticket type and id (a RapidPass or a single-journey ticket). One row per trip, written at entry as `InProgress` and closed at exit as `Complete`; an open trip is that `InProgress` row. | `Journey`, `JourneyStatus`, `TicketType` |
 | **QR payload** | The encrypted JSON inside a QR: ticket or RapidPass id, expiry and type. | `QrPayload`, `EncryptionService`, `QrCodeService` |
