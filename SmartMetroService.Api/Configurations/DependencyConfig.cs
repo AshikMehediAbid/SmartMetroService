@@ -82,14 +82,21 @@ public static class DependencyConfig
             options.ConfigurationOptions = redisOptions;
         });
 
-        // Add CORS policy
+        // Add CORS policy. The Angular app's origins come from Cors:AllowedOrigins, per environment.
+        // A browser's Origin header never ends in '/', and origins are compared as exact strings, so a trailing
+        // slash in config would silently block every request: strip it.
+        var allowedOrigins = (configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+            .Select(origin => origin.Trim().TrimEnd('/'))
+            .Where(origin => origin.Length > 0)
+            .ToArray();
+
         services.AddCors(options =>
         {
             options.AddPolicy("AllowNgFrontend",
                 builder =>
                 {
                     builder
-                        .WithOrigins("http://localhost:4200") // Angular app origin
+                        .WithOrigins(allowedOrigins)
                         .AllowAnyHeader()
                         .AllowAnyMethod()
                         .AllowCredentials();
