@@ -495,7 +495,7 @@ public class ScannerService : IScannerService
         if (currentStation?.StationOrder < Math.Min(fromStation.StationOrder, toStation.StationOrder) ||
             currentStation?.StationOrder > Math.Max(fromStation.StationOrder, toStation.StationOrder))
         {
-            throw new Exception($"Wrong Exit!! Your Exit point is {ticket.ToStation}");
+            throw new Exception($"Wrong Exit!! Your Exit point is {ticket.ToStation.StationName}");
         }
 
         // TEMP (#56 transition): a one-time trip with no journey row, opened before ADR 0004, is materialized here.
