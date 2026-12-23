@@ -196,16 +196,39 @@ public class StationService : IStationService
 
     public async Task<List<StationResponseDto>?> GetAllStationAsync(int orderBy)
     {
-        var stationEntity = await _unitOfWork.StationRepository.GetAllStationOrderBy(orderBy);
-        var stations = new List<StationResponseDto>();
+        // Always load in ascending order, so a station's neighbours are the items next to it in the list.
+        var stations = await _unitOfWork.StationRepository.GetAllStationOrderBy(1);
 
-        foreach (var station in stationEntity)
+        // Load every distance once and find them in memory, instead of running queries for each station.
+        var distances = (await _unitOfWork.StationDistanceRepository.GetAllAsync())
+            .ToLookup(d => (d.FromStationId, d.ToStationId), d => d.Distance);
+
+        var result = new List<StationResponseDto>();
+
+        for (var i = 0; i < stations.Count; i++)
         {
-            // Add the distances for the two links surrounding this station.
-            stations.Add(await BuildStationResponseAsync(station));
+            var station = stations[i];
+            var response = _mapper.Map<StationResponseDto>(station);
+
+            if (i > 0)
+            {
+                response.DistanceFromPreviousStation =
+                    distances[(stations[i - 1].StationId, station.StationId)].FirstOrDefault();
+            }
+
+            if (i < stations.Count - 1)
+            {
+                response.DistanceFromNextStation =
+                    distances[(station.StationId, stations[i + 1].StationId)].FirstOrDefault();
+            }
+
+            result.Add(response);
         }
 
-        return stations;
+        if (orderBy != 1)
+            result.Reverse();
+
+        return result;
 
     }
 
@@ -254,7 +277,7 @@ public class StationService : IStationService
 
         var minOrderedStationData = await _unitOfWork.StationRepository.GetStationByOrderAsync(minOrder);
 
-        for (int i = minOrder + 1; i<= maxOrder; i++)
+        for (int i = minOrder + 1; i <= maxOrder; i++)
         {
             var station = await _unitOfWork.StationRepository.GetStationByOrderAsync(i);
 
