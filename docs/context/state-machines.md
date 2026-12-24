@@ -111,10 +111,10 @@ become `Paid` if a later success callback validates, and the fail/cancel callbac
 | Event | Effect |
 | --- | --- |
 | generate | new row, `ExpiryDate` = now + 10 min (e-mail verification) or + 30 min (password recovery), `IsUsed = false` |
-| verify via `POST api/account/Verify-otp` | valid when a row matches e-mail, code and type, is unused and unexpired (`UserOTPRepository.GetOtpDataAsync`); for e-mail verification the user is marked verified and the row used |
-| verify via `GET api/account/verifyemail` | `OTPService.ValidateOtpAsync` accepts **any** unused, unexpired row for that e-mail and type without comparing the code (known gap G13) |
+| verify via `POST api/account/Verify-otp` | valid when a row matches e-mail, code and type, is unused and unexpired (`UserOTPRepository.GetOtpDataAsync`); for e-mail verification the user is marked verified and the row used; a code of another type is only checked, not used up |
+| verify via `GET api/account/verifyemail` | same match, through `OTPService.ValidateOtpAsync`; the user is marked verified and the row used in one save. An already verified user succeeds without a code check |
 
-No attempt limit exists on either path.
+A wrong, used or expired code changes nothing. No attempt limit exists on either path (known gap G13).
 
 ## Refresh token (`Token`)
 
