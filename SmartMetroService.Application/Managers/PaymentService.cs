@@ -35,7 +35,7 @@ public class PaymentService : IPaymentService
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
-    public async Task<string?> CompletePaymentAsync(PurchaseTicketRequestDto purchaseTicketRequest, string? frontendOrigin = null)
+    public async Task<string?> CompletePaymentAsync(PurchaseTicketRequestDto purchaseTicketRequest, PaymentReturnAddress returnAddress)
     {
         var paymentFor = purchaseTicketRequest.PaymentFor ?? PaymentFor.SingleJourney;
         // JSON accepts any integer for an enum, and an unknown value would skip the server-side fare below.
@@ -72,7 +72,7 @@ public class PaymentService : IPaymentService
         }
 
         purchaseTicketRequest.Amount = fare;
-        return await _sslCommerzService.InitiatePaymentAsync(purchaseTicketRequest, frontendOrigin);
+        return await _sslCommerzService.InitiatePaymentAsync(purchaseTicketRequest, returnAddress);
     }
 
     public async Task<PaymentStatusResponseDto?> GetPaymentStatusAsync(string merTxnId)
