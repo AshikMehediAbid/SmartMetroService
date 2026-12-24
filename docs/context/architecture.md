@@ -32,8 +32,8 @@ another (`PaymentService` calls `StationService`, `WalletService`, `TicketServic
 2. A controller binds a DTO, reads the caller from `User` (`ClaimTypes.Email`, or `sub` for logout), calls one manager
    and maps the result to `ApiResponse<T>` or a plain object (see `api-conventions.md`).
 3. A manager loads and changes entities through `IUnitOfWork` repositories, then calls `CompleteAsync()`
-   (`SaveChangesAsync`). Each `CompleteAsync` is its own transaction, except the gate exit, which runs in one explicit
-   transaction through `IUnitOfWork` (ADR 0004).
+   (`SaveChangesAsync`). Each `CompleteAsync` is its own transaction, except the gate exit (ADR 0004) and marking an online
+   payment `Paid`, which each run in one explicit transaction through `IUnitOfWork`.
 
 ## Authentication
 
@@ -70,7 +70,7 @@ the payment request (new 30-character `tran_id`) and stores a `Pending` `Payment
 (and `val_id` on success):
 - success → `FinalizeSslCommerzPaymentAsync` validates `val_id` server-side with SSLCommerz → if `VALID`/`VALIDATED`,
   with the stored row's transaction id, amount and currency, and not high risk, it credits the wallet (recharge) or
-  creates the ticket, marks the row `Paid`, and the browser is redirected to `BaseFeUrl?transactionId=…&status=…`.
+  creates the ticket and marks the row `Paid`, in one transaction, and the browser is redirected to `BaseFeUrl?transactionId=…&status=…`.
 - fail / cancel → status `Failed` / `Cancelled` unless already `Paid`, then redirect.
 
 AamarPay no longer starts payments. Its callbacks, `api/payment/success|fail|cancel` with `mer_txnid`, still finish

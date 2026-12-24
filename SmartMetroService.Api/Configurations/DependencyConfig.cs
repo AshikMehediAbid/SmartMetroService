@@ -108,5 +108,8 @@ public static class DependencyConfig
 
         // Register HttpClient
         services.AddHttpClient();
+
+        // SSLCommerz replies within seconds; a slow reply fails fast instead of holding the passenger for the default 100 seconds.
+        services.AddHttpClient(SSLCommerzService.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
     }
 }

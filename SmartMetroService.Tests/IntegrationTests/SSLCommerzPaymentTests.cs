@@ -11,11 +11,13 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using SmartMetroService.Application.Managers;
 using SmartMetroService.Application.Models;
 using SmartMetroService.Domain.Entities;
 using SmartMetroService.Domain.Enums;
@@ -32,6 +34,7 @@ public sealed class PaymentGatewayTestFactory : WebApplicationFactory<Program>
 
     public FakeGateway Gateway { get; } = new();
     public CapturedLogs Logs { get; } = new();
+    public PaidSaveFailure PaidSave { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -51,7 +54,31 @@ public sealed class PaymentGatewayTestFactory : WebApplicationFactory<Program>
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
-            services.AddHttpClient(Options.DefaultName).ConfigurePrimaryHttpMessageHandler(() => Gateway));
+        {
+            services.AddHttpClient(Options.DefaultName).ConfigurePrimaryHttpMessageHandler(() => Gateway);
+            services.AddHttpClient(SSLCommerzService.HttpClientName,
+                    client => client.DefaultRequestHeaders.Add(FakeGateway.NamedClientHeader, "yes"))
+                .ConfigurePrimaryHttpMessageHandler(() => Gateway);
+            services.ConfigureDbContext<MyApplicationDbContext>(options => options.AddInterceptors(PaidSave));
+        });
+    }
+}
+
+// Fails the save that marks a payment Paid, to stand in for a crash or timeout at the last step of a callback.
+public sealed class PaidSaveFailure : SaveChangesInterceptor
+{
+    public bool Enabled { get; set; }
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        if (Enabled && eventData.Context!.ChangeTracker.Entries<Payment>()
+                .Any(entry => entry.State == EntityState.Modified && entry.Entity.Status == "Paid"))
+        {
+            throw new InvalidOperationException("Simulated failure while saving the Paid status.");
+        }
+
+        return ValueTask.FromResult(result);
     }
 }
 
@@ -76,23 +103,35 @@ public sealed class CapturedLogs : ILoggerProvider, ILogger
 
 public sealed class FakeGateway : HttpMessageHandler
 {
+    // Set only on the named SSLCommerz client, so a test can tell which client sent a request.
+    public const string NamedClientHeader = "X-Test-Named-Client";
+
     public string InitReply { get; set; } = "";
     public string ValidationReply { get; set; } = "";
     public HttpStatusCode StatusCode { get; set; }
+    public bool TimesOut { get; set; }
     public Dictionary<string, string> InitForm { get; private set; } = [];
     public List<Uri> ValidationCalls { get; } = [];
+    public List<bool> SentByNamedClient { get; } = [];
 
     public void Reset()
     {
         InitReply = """{"status":"SUCCESS","failedreason":"","GatewayPageURL":"https://sslcommerz.test/pay/abc"}""";
         ValidationReply = "";
         StatusCode = HttpStatusCode.OK;
+        TimesOut = false;
         InitForm = [];
         ValidationCalls.Clear();
+        SentByNamedClient.Clear();
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        // HttpClient reports its own timeout with this exception.
+        if (TimesOut)
+            throw new TaskCanceledException("Simulated gateway timeout.");
+
+        SentByNamedClient.Add(request.Headers.Contains(NamedClientHeader));
         string reply;
         if (request.RequestUri!.AbsolutePath == "/init")
         {
@@ -334,6 +373,19 @@ public class SSLCommerzPaymentTests : IClassFixture<PaymentGatewayTestFactory>, 
     }
 
     [Fact]
+    public async Task GatewayRequests_UseTheClientWithThe30SecondLimit()
+    {
+        await PurchaseAsync(PaymentFor.WalletRecharge, amount: 30);
+        var tranId = _factory.Gateway.InitForm["tran_id"];
+        _factory.Gateway.ValidationReply = ValidationReply(tranId: tranId);
+        await PostCallbackAsync("success", tranId: tranId);
+
+        Assert.Equal([true, true], _factory.Gateway.SentByNamedClient);
+        using var client = _factory.Services.GetRequiredService<IHttpClientFactory>().CreateClient(SSLCommerzService.HttpClientName);
+        Assert.Equal(TimeSpan.FromSeconds(30), client.Timeout);
+    }
+
+    [Fact]
     public async Task StorePassword_IsNeverLogged()
     {
         await PurchaseAsync(PaymentFor.SingleJourney, amount: 1);
@@ -423,6 +475,52 @@ public class SSLCommerzPaymentTests : IClassFixture<PaymentGatewayTestFactory>, 
     }
 
     [Fact]
+    public async Task Success_ForRapidPass_CreatesOneRapidPassTypeTicketEvenWhenRepeated()
+    {
+        await AddPaymentAsync(PaymentFor.RapidPass, amount: 100);
+        _factory.Gateway.ValidationReply = ValidationReply(amount: "100.00");
+
+        AssertRedirect(await PostCallbackAsync("success"), "success");
+        AssertRedirect(await PostCallbackAsync("success"), "success");
+
+        var ticket = Assert.Single(await QueryAsync(db => db.Tickets.Where(t => t.UserId == _userId).ToListAsync()));
+        Assert.Equal(TicketType.RapidPass, ticket.TicketType);
+        Assert.Equal("Paid", (await GetPaymentAsync()).Status);
+    }
+
+    [Theory]
+    [InlineData(PaymentFor.WalletRecharge)]
+    [InlineData(PaymentFor.SingleJourney)]
+    public async Task Success_WhenTheFinalSaveFails_LeavesNoCreditOrTicket_AndTheRetryCompletesOnce(PaymentFor paymentFor)
+    {
+        var creditsWallet = paymentFor == PaymentFor.WalletRecharge;
+        await AddPaymentAsync(paymentFor, amount: 30);
+        _factory.Gateway.ValidationReply = ValidationReply();
+
+        _factory.PaidSave.Enabled = true;
+        try
+        {
+            var failed = await PostCallbackAsync("success");
+
+            Assert.Equal("https://frontend.test/payment?status=error", failed.Headers.Location?.ToString());
+            Assert.Equal("Pending", (await GetPaymentAsync()).Status);
+            Assert.Equal(5d, await GetBalanceAsync(), 6);
+            Assert.Equal(0, await QueryAsync(db => db.Tickets.CountAsync()));
+        }
+        finally
+        {
+            _factory.PaidSave.Enabled = false;
+        }
+
+        AssertRedirect(await PostCallbackAsync("success"), "success");
+        AssertRedirect(await PostCallbackAsync("success"), "success");
+
+        Assert.Equal("Paid", (await GetPaymentAsync()).Status);
+        Assert.Equal(creditsWallet ? 35d : 5d, await GetBalanceAsync(), 6);
+        Assert.Equal(creditsWallet ? 0 : 1, await QueryAsync(db => db.Tickets.CountAsync()));
+    }
+
+    [Fact]
     public async Task Success_AcceptsNumbersInTheReply()
     {
         await AddPaymentAsync(PaymentFor.WalletRecharge, amount: 30);
@@ -478,9 +576,34 @@ public class SSLCommerzPaymentTests : IClassFixture<PaymentGatewayTestFactory>, 
     }
 
     [Fact]
+    public async Task GatewayTimeout_AtTheStart_SavesNothing()
+    {
+        _factory.Gateway.TimesOut = true;
+
+        var response = await PurchaseAsync(PaymentFor.SingleJourney, amount: 1);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(UnavailableMessage, await GetMessageAsync(response));
+        Assert.Equal(0, await CountPaymentsAsync());
+    }
+
+    [Fact]
+    public async Task GatewayTimeout_DuringValidation_RedirectsWithErrorAndStaysPending()
+    {
+        await AddPaymentAsync(PaymentFor.WalletRecharge, amount: 30);
+        _factory.Gateway.TimesOut = true;
+
+        var response = await PostCallbackAsync("success");
+
+        Assert.Equal("https://frontend.test/payment?status=error", response.Headers.Location?.ToString());
+        Assert.Equal("Pending", (await GetPaymentAsync()).Status);
+        Assert.Equal(5d, await GetBalanceAsync(), 6);
+    }
+
+    [Fact]
     public async Task Success_ForAnAamarPayPayment_IsNotValidatedWithSslCommerz()
     {
-        await AddPaymentAsync(PaymentFor.WalletRecharge, amount: 30, processor: "AamarPay");
+        await AddPaymentAsync(PaymentFor.WalletRecharge, amount: 30, processor: PaymentProcessors.AamarPay);
         _factory.Gateway.ValidationReply = ValidationReply();
 
         AssertRedirect(await PostCallbackAsync("success"), "failed");
@@ -546,7 +669,7 @@ public class SSLCommerzPaymentTests : IClassFixture<PaymentGatewayTestFactory>, 
     [Fact]
     public async Task AamarPayCallback_StillFinalizesItsOwnPayment()
     {
-        await AddPaymentAsync(PaymentFor.WalletRecharge, amount: 30, processor: "AamarPay");
+        await AddPaymentAsync(PaymentFor.WalletRecharge, amount: 30, processor: PaymentProcessors.AamarPay);
         _factory.Gateway.ValidationReply = JsonSerializer.Serialize(new
         {
             pay_status = "Successful",
@@ -622,7 +745,7 @@ public class SSLCommerzPaymentTests : IClassFixture<PaymentGatewayTestFactory>, 
     private static async Task<string?> GetMessageAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString();
 
-    private async Task AddPaymentAsync(PaymentFor paymentFor, decimal amount, string processor = "SSLCommerz")
+    private async Task AddPaymentAsync(PaymentFor paymentFor, decimal amount, string processor = PaymentProcessors.SSLCommerz)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MyApplicationDbContext>();
@@ -635,7 +758,8 @@ public class SSLCommerzPaymentTests : IClassFixture<PaymentGatewayTestFactory>, 
             PaymentProcessor = processor,
             FromStationId = _fromStationId,
             ToStationId = _toStationId,
-            PaymentFor = (int)paymentFor
+            PaymentFor = (int)paymentFor,
+            TicketType = (int)(paymentFor == PaymentFor.RapidPass ? TicketType.RapidPass : TicketType.SingleJourney)
         });
         await db.SaveChangesAsync();
     }

@@ -40,7 +40,7 @@ public class PaymentController : ControllerBase
                 return Unauthorized(new { message = "Invalid User" });
             }
 
-            var url = await _paymentService.CompletePaymentAsync(request, FindAllowedOrigin(Request.Headers.Origin));
+            var url = await _paymentService.CompletePaymentAsync(request, _configuration.FindAllowedOrigin(Request.Headers.Origin));
 
             return Ok(new { message = "Payment successful", url = url });
         }
@@ -149,7 +149,7 @@ public class PaymentController : ControllerBase
     private async Task<IActionResult> HandleSslCommerzCallbackAsync(
         string? tranId, string? origin, Func<string, Task<string>> getStatus)
     {
-        var resultUrl = GetResultUrl(origin);
+        var resultUrl = _configuration.ResolveResultUrl(origin, BASEURL);
 
         if (string.IsNullOrEmpty(tranId))
         {
@@ -169,17 +169,6 @@ public class PaymentController : ControllerBase
             return Redirect($"{resultUrl}?status=error");
         }
     }
-
-    // The same result page (the path of BaseFeUrl) on the front end the payment was started from. The origin comes from
-    // the request, so only a configured one is used: otherwise this would redirect passengers to any site.
-    private string GetResultUrl(string? origin) =>
-        FindAllowedOrigin(origin) is { } allowedOrigin && Uri.TryCreate(BASEURL, UriKind.Absolute, out var baseUrl)
-            ? allowedOrigin + baseUrl.AbsolutePath
-            : BASEURL;
-
-    private string? FindAllowedOrigin(string? origin) =>
-        _configuration.GetAllowedOrigins().FirstOrDefault(allowed => string.Equals(allowed, origin, StringComparison.OrdinalIgnoreCase));
-
 
     [HttpGet("status/{merTxnId}")]
     [Authorize]

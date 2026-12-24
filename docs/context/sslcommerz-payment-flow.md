@@ -53,7 +53,7 @@ flowchart LR
 | [`PaymentController`](../../SmartMetroService.Api/Controllers/PaymentController.cs) | Receives the requests and the callbacks. Sends the browser to the result page. |
 | [`PaymentService`](../../SmartMetroService.Application/Managers/PaymentService.cs) | Calculates the amount. Examines the validation result. Gives the ticket or the credit. |
 | [`SSLCommerzService`](../../SmartMetroService.Application/Managers/SSLCommerzService.cs) | Sends the requests to SSLCommerz. Saves the new payment. |
-| [`AllowedOrigins`](../../SmartMetroService.Api/Configurations/AllowedOrigins.cs) | Reads the list of permitted websites. |
+| [`AllowedOrigins`](../../SmartMetroService.Api/Configurations/AllowedOrigins.cs) | Reads the list of permitted websites. Selects the result page. |
 | [`Payment`](../../SmartMetroService.Domain/Entities/Payment.cs) | Holds the payment data in the database. |
 
 ## 4. The full flow
@@ -84,8 +84,7 @@ sequenceDiagram
     S->>G: Asks for validation of val_id
     G-->>S: Sends the validation result
     S->>S: Compares the result with the payment
-    S->>D: Adds the ticket or the wallet credit
-    S->>D: Changes the payment to Paid
+    S->>D: In one transaction: adds the ticket or the credit, and changes the payment to Paid
     S-->>P: Sends the browser to the result page
 ```
 
@@ -177,7 +176,8 @@ If all the checks are correct, the API gives one of these items:
 - **Wallet recharge:** The API adds the amount to the wallet.
 - **Ticket or RapidPass:** The API makes a ticket with a QR code.
 
-The API then sets the payment to `Paid`. If the browser sends the same callback again, the API does not give a second
+The API then sets the payment to `Paid`. The API saves the ticket or the credit and the `Paid` status in one transaction.
+If a save fails, the API gives nothing, and the payment status does not change. If the browser sends the same callback again, the API does not give a second
 ticket or credit.
 
 ## 8. Stage 4: Go back to the website
@@ -255,9 +255,10 @@ The `Payments` table holds this data:
 | Problem | Response of the API | Payment status |
 | --- | --- | --- |
 | The amount is out of limits. | Status 400 with a message | No payment |
-| SSLCommerz is not available at the start. | Status 502 | No payment |
+| SSLCommerz is not available at the start, or does not answer in 30 seconds. | Status 502 | No payment |
 | A setting is empty or has the initial text. | Status 502 at the start | No payment |
-| SSLCommerz is not available during validation. | Result `error` | `Pending` |
+| SSLCommerz is not available during validation, or does not answer in 30 seconds. | Result `error` | `Pending` |
+| The API cannot save the result. | Result `error`, and no ticket or credit | Does not change |
 | The validation result is not correct. | Result `failed` | Does not change |
 | The risk level is not 0. | Result `failed`, and a warning in the log | Does not change |
 | The passenger closes the browser before the callback. | No callback occurs | `Pending` |

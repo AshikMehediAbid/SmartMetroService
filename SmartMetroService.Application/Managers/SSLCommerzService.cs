@@ -13,7 +13,7 @@ namespace SmartMetroService.Application.Managers;
 
 public class SSLCommerzService : ISSLCommerzService
 {
-    public const string ProcessorName = "SSLCommerz";
+    public const string HttpClientName = "SSLCommerz";
 
     // SSLCommerz's limits for total_amount, in BDT.
     private const int MinimumAmount = 10;
@@ -103,7 +103,7 @@ public class SSLCommerzService : ISSLCommerzService
     {
         try
         {
-            using var response = await send(_httpClientFactory.CreateClient());
+            using var response = await send(_httpClientFactory.CreateClient(HttpClientName));
             response.EnsureSuccessStatusCode();
 
             return JsonSerializer.Deserialize<T>(await response.Content.ReadAsStringAsync())
@@ -127,7 +127,7 @@ public class SSLCommerzService : ISSLCommerzService
             Amount = paymentRequest.Amount,
             Currency = "BDT",
             Status = "Pending",
-            PaymentProcessor = ProcessorName,
+            PaymentProcessor = PaymentProcessors.SSLCommerz,
             FromStationId = paymentRequest.FromStationId,
             ToStationId = paymentRequest.ToStationId,
             PaymentFor = (int)paymentFor,

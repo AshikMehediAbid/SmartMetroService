@@ -114,7 +114,7 @@ public class PaymentService : IPaymentService
         }
 
         // Only the gateway that started a payment may finish it; otherwise the SSLCommerz checks could be skipped.
-        if (payment.PaymentProcessor == SSLCommerzService.ProcessorName)
+        if (payment.PaymentProcessor == PaymentProcessors.SSLCommerz)
         {
             return false;
         }
@@ -139,7 +139,7 @@ public class PaymentService : IPaymentService
     public async Task<bool> FinalizeSslCommerzPaymentAsync(string tranId, string valId)
     {
         var payment = await _unitOfWork.PaymentRepository.GetByMerTxnIdAsync(tranId);
-        if (payment == null || payment.PaymentProcessor != SSLCommerzService.ProcessorName)
+        if (payment == null || payment.PaymentProcessor != PaymentProcessors.SSLCommerz)
         {
             return false;
         }
@@ -167,7 +167,7 @@ public class PaymentService : IPaymentService
             return false;
         }
 
-        await MarkPaidAsync(payment, validation.ValId, validation.BankTranId, SSLCommerzService.ProcessorName);
+        await MarkPaidAsync(payment, validation.ValId, validation.BankTranId, PaymentProcessors.SSLCommerz);
 
         return true;
     }
@@ -182,6 +182,10 @@ public class PaymentService : IPaymentService
 
     private async Task MarkPaidAsync(Payment payment, string? pgTxnId, string? bankTrxId, string? paymentProcessor)
     {
+        // The credit or ticket and the Paid status are saved in one transaction. If the final save fails, the
+        // credit or ticket is rolled back too, so a retried callback cannot credit the wallet or issue a ticket twice.
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
+
         if (payment.PaymentFor == (int)PaymentFor.WalletRecharge)
         {
             await _walletService.IncreaseWalletBalanceAsync(payment.UserEmail, payment.Amount);
@@ -206,6 +210,8 @@ public class PaymentService : IPaymentService
         payment.PaymentProcessor = paymentProcessor ?? payment.PaymentProcessor;
         payment.PaidAt = DateTime.UtcNow;
         await _unitOfWork.CompleteAsync();
+
+        await transaction.CommitAsync();
     }
 
     public async Task UpdatePaymentStatusAsync(string merTxnId, string status)
