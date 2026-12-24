@@ -47,9 +47,9 @@ public sealed class PaymentGatewayTestFactory : WebApplicationFactory<Program>
             ["SSLCommerz:StorePassword"] = StorePassword,
             ["SSLCommerz:ApiUrl"] = "https://sslcommerz.test/init",
             ["SSLCommerz:ValidationApiUrl"] = "https://sslcommerz.test/validate",
-            ["SSLCommerz:CallbackUrls:Success"] = "https://api.test/api/payment/sslcommerz/success",
-            ["SSLCommerz:CallbackUrls:Fail"] = "https://api.test/api/payment/sslcommerz/fail",
-            ["SSLCommerz:CallbackUrls:Cancel"] = "https://api.test/api/payment/sslcommerz/cancel",
+            ["SSLCommerz:CallbackUrls:Success"] = "/api/payment/sslcommerz/success",
+            ["SSLCommerz:CallbackUrls:Fail"] = "/api/payment/sslcommerz/fail",
+            ["SSLCommerz:CallbackUrls:Cancel"] = "/api/payment/sslcommerz/cancel",
             ["AamarPay:ValidationApiUrl"] = "https://aamarpay.test/validate"
         }));
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
@@ -223,9 +223,44 @@ public class SSLCommerzPaymentTests : IClassFixture<PaymentGatewayTestFactory>, 
         Assert.Equal(payment.MerTxnId, form["tran_id"]);
         Assert.InRange(form["tran_id"].Length, 1, 30);
         Assert.Equal(PaymentGatewayTestFactory.StorePassword, form["store_passwd"]);
-        Assert.Equal("https://api.test/api/payment/sslcommerz/success", form["success_url"]);
-        Assert.Equal("https://api.test/api/payment/sslcommerz/fail", form["fail_url"]);
-        Assert.Equal("https://api.test/api/payment/sslcommerz/cancel", form["cancel_url"]);
+        Assert.Equal("http://localhost/api/payment/sslcommerz/success", form["success_url"]);
+        Assert.Equal("http://localhost/api/payment/sslcommerz/fail", form["fail_url"]);
+        Assert.Equal("http://localhost/api/payment/sslcommerz/cancel", form["cancel_url"]);
+    }
+
+    [Theory]
+    [InlineData("https://localhost:7246", null, "https://localhost:7246")]
+    [InlineData("http://tunnel.test", "https", "https://tunnel.test")] // a tunnel calls us over HTTP and forwards the scheme
+    [InlineData("http://localhost:5218", null, "http://localhost:5218")]
+    public async Task CallbackUrls_UseTheAddressTheClientCalled(string calledOn, string? forwardedProto, string expectedBase)
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri(calledOn) });
+        if (forwardedProto is not null)
+            client.DefaultRequestHeaders.Add("X-Forwarded-Proto", forwardedProto);
+
+        var response = await PurchaseAsync(PaymentFor.WalletRecharge, amount: 30, client: client, origin: "https://public.test");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var form = _factory.Gateway.InitForm;
+        const string query = "?origin=https%3A%2F%2Fpublic.test";
+        Assert.Equal($"{expectedBase}/api/payment/sslcommerz/success{query}", form["success_url"]);
+        Assert.Equal($"{expectedBase}/api/payment/sslcommerz/fail{query}", form["fail_url"]);
+        Assert.Equal($"{expectedBase}/api/payment/sslcommerz/cancel{query}", form["cancel_url"]);
+    }
+
+    [Fact]
+    public async Task CallbackUrls_ThatAreFullUrls_AreUsedAsTheyAre()
+    {
+        using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SSLCommerz:CallbackUrls:Success"] = "https://fixed.test/callback"
+            })));
+        using var client = host.CreateClient();
+
+        await PurchaseAsync(PaymentFor.WalletRecharge, amount: 30, client: client);
+
+        Assert.Equal("https://fixed.test/callback", _factory.Gateway.InitForm["success_url"]);
     }
 
     [Fact]

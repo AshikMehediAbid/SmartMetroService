@@ -21,6 +21,9 @@ callbacks and validation use different fields (`tran_id` and `val_id` instead of
 - The callback returns the browser to the front end that started the payment: the purchase request's `Origin` travels in
   the callback URL's `origin` query. It is used only when it is in `Cors:AllowedOrigins`; otherwise `BaseFeUrl` is used.
   The page path is always the one in `BaseFeUrl`.
+- `SSLCommerz:CallbackUrls` holds paths. The callback URL is that path on the address the client called the API on
+  (scheme from `X-Forwarded-Proto` when a proxy on the same machine sends it), so localhost, a tunnel and the deployed
+  API need no different settings. A full URL in the setting still wins.
 - `tran_id` is 30 random hex characters, because SSLCommerz limits it to 30 and a GUID is longer.
 - An online payment must be 10 to 500,000 BDT, SSLCommerz's limits.
 

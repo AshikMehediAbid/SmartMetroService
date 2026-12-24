@@ -108,7 +108,7 @@ payments that were started there (`FinalizePaymentAsync`; ADR 0005).
 | `Email:*` | `EmailService` (SMTP) | OTP and password-recovery mail |
 | `EncryptionKey:Key`, `EncryptionKey:IV` | `EncryptionService` | QR payload encryption |
 | `AamarPay:StoreId`, `SignatureKey`, `ApiUrl`, `ValidationApiUrl`, `CallbackUrls:*` | `AamarPayService` | |
-| `SSLCommerz:StoreId`, `StorePassword`, `ApiUrl`, `ValidationApiUrl`, `CallbackUrls:*` | `SSLCommerzService` | read on use, so a missing key fails only online payments |
+| `SSLCommerz:StoreId`, `StorePassword`, `ApiUrl`, `ValidationApiUrl`, `CallbackUrls:*` | `SSLCommerzService` | read on use, so a missing key fails only online payments; `CallbackUrls` are paths on the address the client called (ADR 0005) |
 | `Cors:AllowedOrigins` | CORS policy, `PaymentController` | the trusted front ends; SSLCommerz callbacks return only to one of these |
 | `BaseFeUrl` | `PaymentController` | default front end and the result page's path for callback redirects |
 | `AdminConfiguration:*` | — | present in `appsettings.json`; no code reads it on `master` |

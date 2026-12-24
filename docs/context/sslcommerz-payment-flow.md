@@ -278,19 +278,34 @@ The `Payments` table holds this data:
 | `SSLCommerz:StorePassword` | Your store password |
 | `SSLCommerz:ApiUrl` | `https://sandbox.sslcommerz.com/gwprocess/v4/api.php` |
 | `SSLCommerz:ValidationApiUrl` | `https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php` |
-| `SSLCommerz:CallbackUrls:Success` | `https://localhost:7246/api/payment/sslcommerz/success` |
-| `SSLCommerz:CallbackUrls:Fail` | `https://localhost:7246/api/payment/sslcommerz/fail` |
-| `SSLCommerz:CallbackUrls:Cancel` | `https://localhost:7246/api/payment/sslcommerz/cancel` |
+| `SSLCommerz:CallbackUrls:Success` | `/api/payment/sslcommerz/success` |
+| `SSLCommerz:CallbackUrls:Fail` | `/api/payment/sslcommerz/fail` |
+| `SSLCommerz:CallbackUrls:Cancel` | `/api/payment/sslcommerz/cancel` |
 | `BaseFeUrl` | `http://localhost:4200/payment-result` |
 | `Cors:AllowedOrigins` | The list of permitted websites |
 
 Obey these rules:
 
-- Write the full URL. Start with `https://`.
+- Write the full URL in `ApiUrl` and `ValidationApiUrl`. Start with `https://`.
 - Do not add `?wsdl` to `ValidationApiUrl`. If you add it, SSLCommerz does not receive the `val_id`.
-- On the server, use the public address of the API in the three callback URLs. `localhost` operates only on your
-  computer.
+- Write only the path in the three callback settings. `appsettings.json` has the correct paths. Do not add them to the
+  user secrets.
 - In an environment variable name, replace `:` with `__`. Example: `SSLCommerz__StoreId`.
+
+### How the API makes the callback URL
+
+The API adds the callback path to the address that the Angular app called.
+
+| The Angular app calls | Callback URL |
+| --- | --- |
+| `https://localhost:7246/api/` | `https://localhost:7246/api/payment/sslcommerz/success` |
+| `https://<tunnel address>/api/` | `https://<tunnel address>/api/payment/sslcommerz/success` |
+
+Thus, the same settings operate for the local website and for the public website. If the tunnel address changes, change
+only the address in the Angular app.
+
+If a proxy is on a different computer, add it to the trusted proxies in `Program.cs`. If you do not, the callback URL
+starts with `http://`.
 
 ## 12. How to do a test in the sandbox
 
@@ -314,7 +329,7 @@ connect to SSLCommerz.
 | "An invalid request URI was provided" | A URL setting is not a full URL. | Write the full URL. Refer to section 11. |
 | Status 502 at the start | The store data is incorrect, or a setting is empty. | Read the reason in the API log. |
 | The result is always `failed`, and the log shows `INVALID_TRANSACTION` | `ValidationApiUrl` contains `?wsdl`. | Remove `?wsdl`. |
-| The browser cannot open the callback | The callback URL is incorrect, or the API does not operate. | Examine the three callback URLs. |
+| The browser cannot open the callback | The API or the tunnel does not operate. | Start the API and the tunnel. Then start a new payment. |
 | The passenger goes to the incorrect website | The website is not in `Cors:AllowedOrigins`. | Add the website to the list. |
 | The result page is empty or not found | The website does not have the path in `BaseFeUrl`. | Add the page to the Angular app. |
 

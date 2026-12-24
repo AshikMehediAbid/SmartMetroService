@@ -40,7 +40,10 @@ public class PaymentController : ControllerBase
                 return Unauthorized(new { message = "Invalid User" });
             }
 
-            var url = await _paymentService.CompletePaymentAsync(request, _configuration.FindAllowedOrigin(Request.Headers.Origin));
+            var returnAddress = new PaymentReturnAddress(
+                ApiBaseUrl: $"{Request.Scheme}://{Request.Host}{Request.PathBase}",
+                FrontendOrigin: _configuration.FindAllowedOrigin(Request.Headers.Origin));
+            var url = await _paymentService.CompletePaymentAsync(request, returnAddress);
 
             return Ok(new { message = "Payment successful", url = url });
         }

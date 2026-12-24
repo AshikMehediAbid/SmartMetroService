@@ -38,7 +38,7 @@ public class SSLCommerzService : ISSLCommerzService
         _httpClientFactory = httpClientFactory;
     }
 
-    public async Task<string> InitiatePaymentAsync(PurchaseTicketRequestDto paymentRequest, string? frontendOrigin = null)
+    public async Task<string> InitiatePaymentAsync(PurchaseTicketRequestDto paymentRequest, PaymentReturnAddress returnAddress)
     {
         if (paymentRequest.Amount is < MinimumAmount or > MaximumAmount)
             throw new ValidationException($"Online payment must be between {MinimumAmount} and {MaximumAmount} BDT.");
@@ -57,9 +57,9 @@ public class SSLCommerzService : ISSLCommerzService
             ["total_amount"] = paymentRequest.Amount.ToString(CultureInfo.InvariantCulture),
             ["currency"] = "BDT",
             ["tran_id"] = tranId,
-            ["success_url"] = GetCallbackUrl("Success", frontendOrigin),
-            ["fail_url"] = GetCallbackUrl("Fail", frontendOrigin),
-            ["cancel_url"] = GetCallbackUrl("Cancel", frontendOrigin),
+            ["success_url"] = GetCallbackUrl("Success", returnAddress),
+            ["fail_url"] = GetCallbackUrl("Fail", returnAddress),
+            ["cancel_url"] = GetCallbackUrl("Cancel", returnAddress),
             ["cus_name"] = user.Name.Length > MaxCustomerNameLength ? user.Name[..MaxCustomerNameLength] : user.Name,
             ["cus_email"] = user.Email,
             ["cus_phone"] = user.PhoneNumber,
@@ -137,12 +137,17 @@ public class SSLCommerzService : ISSLCommerzService
         await _unitOfWork.CompleteAsync();
     }
 
+    // The setting is a path, joined to the address the client called this API on, so one configuration serves localhost,
+    // a tunnel and the deployed API. A full URL in the setting is used as it is.
     // SSLCommerz posts the browser back to this URL as given, so the query tells the callback which front end to return to.
-    private string GetCallbackUrl(string key, string? frontendOrigin)
+    private string GetCallbackUrl(string key, PaymentReturnAddress returnAddress)
     {
-        var url = GetSetting($"CallbackUrls:{key}");
+        var setting = GetSetting($"CallbackUrls:{key}");
+        var url = setting.StartsWith('/') ? returnAddress.ApiBaseUrl + setting : setting;
 
-        return frontendOrigin is null ? url : $"{url}?origin={Uri.EscapeDataString(frontendOrigin)}";
+        return returnAddress.FrontendOrigin is null
+            ? url
+            : $"{url}?origin={Uri.EscapeDataString(returnAddress.FrontendOrigin)}";
     }
 
     private static string GetProductName(PaymentFor paymentFor) => paymentFor switch
