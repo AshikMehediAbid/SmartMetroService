@@ -41,13 +41,13 @@ How the HTTP surface works today, and the rules for new or changed routes. Shape
 | --- | --- | --- |
 | `POST api/account/register` | anonymous | |
 | `POST api/account/login` | anonymous | phone + password; returns access token, sets `refreshToken` cookie when verified |
-| `GET api/account/verifyemail?email&otp` | anonymous | does not check the code (G13) |
+| `GET api/account/verifyemail?email&otp` | anonymous | a wrong, used or expired code is a 400; an already verified e-mail is a 200 and its code is not checked |
 | `POST api/account/change-password` | `[Authorize]` | |
 | `GET api/account/recover-password?email` | anonymous | e-mails a temporary password |
 | `POST api/account/token` | anonymous (cookie) | rotates the refresh token |
 | `POST api/account/logout` | anonymous (cookie or bearer) | |
 | `GET api/account/user-profile?email` | anonymous | reveals whether an e-mail exists (G4) |
-| `POST api/account/Verify-otp`, `POST api/account/resend-otp` | anonymous | |
+| `POST api/account/Verify-otp`, `POST api/account/resend-otp` | anonymous | both answer with a `message`; `resend-otp` is a 500 when the mail is not sent |
 | `POST api/account/keycloak-user` | `[Authorize]` | roles from the body (G5) |
 | `GET/PUT api/admin/settings` | `Admin` | binds the `Settings` entity (G11) |
 | `GET api/journeys` | `[Authorize]` | scoped to the caller; paged (`page`, `pageSize` ≤ 100), filters `ticketType`, `from`/`to` on start time |

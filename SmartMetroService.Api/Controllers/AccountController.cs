@@ -332,13 +332,26 @@ public class AccountController : ControllerBase
     {
         try
         {
-            var verifyOtp = await _oTPService.VerifyOtpAsync(otpVerificationDto);
+            await _oTPService.VerifyOtpAsync(otpVerificationDto);
 
-            return Ok(verifyOtp);
+            return Ok(new ApiResponse<object>()
+            {
+                Message = "OTP verified successfully."
+            });
+        }
+        catch (ApiException ex)
+        {
+            return StatusCode(ex.StatusCode, new ApiResponse<object>()
+            {
+                Message = ex.Message
+            });
         }
         catch
         {
-            return BadRequest(new ApiResponse<object>());
+            return BadRequest(new ApiResponse<object>()
+            {
+                Message = "The OTP could not be verified. Please try again."
+            });
         }
     }
 
@@ -350,11 +363,25 @@ public class AccountController : ControllerBase
         {
             var isSent = await _oTPService.SendOtpToEmailAsync(otpVerificationDto);
 
-            return Ok(isSent);
+            if (!isSent)
+            {
+                return StatusCode(500, new ApiResponse<object>()
+                {
+                    Message = "The OTP could not be sent. Please try again later."
+                });
+            }
+
+            return Ok(new ApiResponse<object>()
+            {
+                Message = "An OTP has been sent to your email address."
+            });
         }
         catch
         {
-            return BadRequest(new ApiResponse<object>());
+            return BadRequest(new ApiResponse<object>()
+            {
+                Message = "The OTP could not be sent. Please check your email address and try again."
+            });
         }
     }
 

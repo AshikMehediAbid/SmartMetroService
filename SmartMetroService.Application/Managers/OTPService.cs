@@ -1,4 +1,5 @@
-﻿using SmartMetroService.Application.Interfaces.IManagers;
+﻿using SmartMetroService.Application.Exceptions;
+using SmartMetroService.Application.Interfaces.IManagers;
 using SmartMetroService.Application.Interfaces.IRepositories;
 using SmartMetroService.Application.Models;
 using SmartMetroService.Domain.Entities;
@@ -56,7 +57,12 @@ public class OTPService : IOTPService
 
     public async Task<bool> ValidateOtpAsync(string email, string otp, OtpType emailVerification)
     {
-        var otpData = await _unitOfWork.UserOtpRepository.GetByEmailAsync(email, emailVerification);
+        var otpData = await _unitOfWork.UserOtpRepository.GetOtpDataAsync(new OtpVerificationDto
+        {
+            Email = email,
+            Otp = otp,
+            Type = emailVerification
+        });
 
         if (otpData == null)
         {
@@ -69,17 +75,18 @@ public class OTPService : IOTPService
 
     public async Task<bool> VerifyOtpAsync(OtpVerificationDto otpVerificationDto)
     {
+        // An unknown e-mail gets the same answer as a wrong code, so this anonymous route does not reveal who has an account.
         var user = await _unitOfWork.AccountRepository.GetUserByEmailAsync(otpVerificationDto.Email);
         if (user == null)
         {
-            throw new InvalidOperationException("User not found.");
+            throw new OtpException("The provided OTP is invalid or expired.");
         }
 
         UserOTP? otpData = await _unitOfWork.UserOtpRepository.GetOtpDataAsync(otpVerificationDto);
 
         if (otpData == null)
         {
-            throw new Exception("OTP is expire or Something is wrong. Try again");
+            throw new OtpException("The provided OTP is invalid or expired.");
         }
 
         if (otpVerificationDto.Type == OtpType.PASSWORD_RECOVERY)
