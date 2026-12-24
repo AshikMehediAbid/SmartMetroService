@@ -67,6 +67,7 @@ interfaces Application declares.
 | --- | --- |
 | What must I never violate? | [`golden-principles.md`](./golden-principles.md), then §8 below |
 | How do the layers, auth, payment and scan flows fit together? | [`docs/context/architecture.md`](./docs/context/architecture.md) |
+| How does an online payment work, step by step? | [`docs/context/sslcommerz-payment-flow.md`](./docs/context/sslcommerz-payment-flow.md) |
 | What do station, fare, RapidPass, journey… mean here? | [`docs/context/domain-glossary.md`](./docs/context/domain-glossary.md) |
 | Which rules must the domain keep, and what enforces them? | [`docs/context/invariants.md`](./docs/context/invariants.md) |
 | Ticket, journey, payment and OTP states | [`docs/context/state-machines.md`](./docs/context/state-machines.md) |
