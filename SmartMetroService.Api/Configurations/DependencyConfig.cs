@@ -33,6 +33,7 @@ public static class DependencyConfig
         services.AddScoped<IPdfService, PdfService>();
         services.AddScoped<IScannerService, ScannerService>();
         services.AddScoped<IAamarPayService, AamarPayService>();
+        services.AddScoped<ISSLCommerzService, SSLCommerzService>();
 
 
         // Repository Registration
@@ -82,13 +83,8 @@ public static class DependencyConfig
             options.ConfigurationOptions = redisOptions;
         });
 
-        // Add CORS policy. The Angular app's origins come from Cors:AllowedOrigins, per environment.
-        // A browser's Origin header never ends in '/', and origins are compared as exact strings, so a trailing
-        // slash in config would silently block every request: strip it.
-        var allowedOrigins = (configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
-            .Select(origin => origin.Trim().TrimEnd('/'))
-            .Where(origin => origin.Length > 0)
-            .ToArray();
+        // Add CORS policy
+        var allowedOrigins = configuration.GetAllowedOrigins();
 
         services.AddCors(options =>
         {
@@ -112,5 +108,8 @@ public static class DependencyConfig
 
         // Register HttpClient
         services.AddHttpClient();
+
+        // SSLCommerz replies within seconds; a slow reply fails fast instead of holding the passenger for the default 100 seconds.
+        services.AddHttpClient(SSLCommerzService.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
     }
 }

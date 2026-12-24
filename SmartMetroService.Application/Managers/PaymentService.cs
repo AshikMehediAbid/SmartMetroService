@@ -1,7 +1,10 @@
-﻿using SmartMetroService.Application.Interfaces.IManagers;
+﻿using Microsoft.Extensions.Logging;
+using SmartMetroService.Application.Exceptions;
+using SmartMetroService.Application.Interfaces.IManagers;
 using SmartMetroService.Application.Interfaces.IRepositories;
 using SmartMetroService.Application.Models;
 using SmartMetroService.Domain.Entities;
+using System.Globalization;
 
 namespace SmartMetroService.Application.Managers;
 
@@ -11,24 +14,34 @@ public class PaymentService : IPaymentService
     private readonly IWalletService _walletService;
     private readonly ITicketService _ticketService;
     private readonly IAamarPayService _aamarPayService;
+    private readonly ISSLCommerzService _sslCommerzService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ILogger<PaymentService> _logger;
 
     public PaymentService(
         IStationService stationService, 
         IWalletService walletService, 
         ITicketService ticketService, 
-        IAamarPayService aamarPayService, 
-        IUnitOfWork unitOfWork)
+        IAamarPayService aamarPayService,
+        ISSLCommerzService sslCommerzService,
+        IUnitOfWork unitOfWork,
+        ILogger<PaymentService> logger)
     {
         _stationService = stationService;
         _walletService = walletService;
         _ticketService = ticketService;
         _aamarPayService = aamarPayService;
+        _sslCommerzService = sslCommerzService;
         _unitOfWork = unitOfWork;
+        _logger = logger;
     }
-    public async Task<string?> CompletePaymentAsync(PurchaseTicketRequestDto purchaseTicketRequest)
+    public async Task<string?> CompletePaymentAsync(PurchaseTicketRequestDto purchaseTicketRequest, string? frontendOrigin = null)
     {
         var paymentFor = purchaseTicketRequest.PaymentFor ?? PaymentFor.SingleJourney;
+        // JSON accepts any integer for an enum, and an unknown value would skip the server-side fare below.
+        if (!Enum.IsDefined(paymentFor))
+            throw new ValidationException("Unknown payment purpose.");
+
         if (paymentFor == PaymentFor.SingleJourney)
         {
             var journeyFare = await _stationService.GetFare(purchaseTicketRequest.FromStationId ?? 0, purchaseTicketRequest.ToStationId ?? 0);
@@ -59,7 +72,7 @@ public class PaymentService : IPaymentService
         }
 
         purchaseTicketRequest.Amount = fare;
-        return await _aamarPayService.InitiatePaymentAsync(purchaseTicketRequest);
+        return await _sslCommerzService.InitiatePaymentAsync(purchaseTicketRequest, frontendOrigin);
     }
 
     public async Task<PaymentStatusResponseDto?> GetPaymentStatusAsync(string merTxnId)
@@ -100,6 +113,12 @@ public class PaymentService : IPaymentService
             return false;
         }
 
+        // Only the gateway that started a payment may finish it; otherwise the SSLCommerz checks could be skipped.
+        if (payment.PaymentProcessor == PaymentProcessors.SSLCommerz)
+        {
+            return false;
+        }
+
         if (string.Equals(payment.Status, "Paid", StringComparison.OrdinalIgnoreCase))
         {
             return true;
@@ -111,6 +130,61 @@ public class PaymentService : IPaymentService
         {
             return false;
         }
+
+        await MarkPaidAsync(payment, validationResult.PgTxnId, validationResult.BankTrxId, validationResult.PaymentProcessor);
+
+        return true;
+    }
+
+    public async Task<bool> FinalizeSslCommerzPaymentAsync(string tranId, string valId)
+    {
+        var payment = await _unitOfWork.PaymentRepository.GetByMerTxnIdAsync(tranId);
+        if (payment == null || payment.PaymentProcessor != PaymentProcessors.SSLCommerz)
+        {
+            return false;
+        }
+
+        if (string.Equals(payment.Status, "Paid", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var validation = await _sslCommerzService.ValidatePaymentAsync(valId);
+        if (!IsVerified(payment, validation))
+        {
+            _logger.LogWarning(
+                "SSLCommerz payment {TransactionId} was not accepted: validation status {ValidationStatus}",
+                payment.MerTxnId, validation.Status);
+            return false;
+        }
+
+        // SSLCommerz advises holding a high-risk payment until the customer is verified (ADR 0005).
+        if (validation.RiskLevel != "0")
+        {
+            _logger.LogWarning(
+                "SSLCommerz payment {TransactionId} is paid but not low risk ({RiskLevel}); held for a manual check",
+                payment.MerTxnId, validation.RiskLevel);
+            return false;
+        }
+
+        await MarkPaidAsync(payment, validation.ValId, validation.BankTranId, PaymentProcessors.SSLCommerz);
+
+        return true;
+    }
+
+    // val_id comes from the browser, so it may belong to another, cheaper payment: match the transaction and amount too.
+    private static bool IsVerified(Payment payment, SSLCommerzValidationResponse validation) =>
+        validation.Status is "VALID" or "VALIDATED"
+        && string.Equals(validation.TranId, payment.MerTxnId, StringComparison.Ordinal)
+        && string.Equals(validation.CurrencyType, payment.Currency, StringComparison.OrdinalIgnoreCase)
+        && decimal.TryParse(validation.Amount, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
+        && amount == payment.Amount;
+
+    private async Task MarkPaidAsync(Payment payment, string? pgTxnId, string? bankTrxId, string? paymentProcessor)
+    {
+        // The credit or ticket and the Paid status are saved in one transaction. If the final save fails, the
+        // credit or ticket is rolled back too, so a retried callback cannot credit the wallet or issue a ticket twice.
+        await using var transaction = await _unitOfWork.BeginTransactionAsync();
 
         if (payment.PaymentFor == (int)PaymentFor.WalletRecharge)
         {
@@ -131,15 +205,13 @@ public class PaymentService : IPaymentService
         }
 
         payment.Status = "Paid";
-        payment.PgTxnId = validationResult.PgTxnId;
-        payment.BankTrxId = validationResult.BankTrxId;
-        payment.PaymentProcessor = validationResult.PaymentProcessor ?? payment.PaymentProcessor;
+        payment.PgTxnId = pgTxnId;
+        payment.BankTrxId = bankTrxId;
+        payment.PaymentProcessor = paymentProcessor ?? payment.PaymentProcessor;
         payment.PaidAt = DateTime.UtcNow;
         await _unitOfWork.CompleteAsync();
 
-        await _unitOfWork.CompleteAsync();
-
-        return true;
+        await transaction.CommitAsync();
     }
 
     public async Task UpdatePaymentStatusAsync(string merTxnId, string status)

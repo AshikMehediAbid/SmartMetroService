@@ -1,5 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using SmartMetroService.Api.Configurations;
+using SmartMetroService.Application.Exceptions;
 using SmartMetroService.Application.Interfaces.IManagers;
 using SmartMetroService.Application.Models;
 using System.Security.Claims;
@@ -38,9 +40,13 @@ public class PaymentController : ControllerBase
                 return Unauthorized(new { message = "Invalid User" });
             }
 
-            var url = await _paymentService.CompletePaymentAsync(request);
+            var url = await _paymentService.CompletePaymentAsync(request, _configuration.FindAllowedOrigin(Request.Headers.Origin));
 
             return Ok(new { message = "Payment successful", url = url });
+        }
+        catch (ApiException ex)
+        {
+            return StatusCode(ex.StatusCode, new { message = ex.Message });
         }
         catch (Exception ex)
         {
@@ -112,7 +118,57 @@ public class PaymentController : ControllerBase
         return Redirect($"{BASEURL}?status=cancelled&transactionId={mer_txnid}");
     }
 
+    [HttpPost("sslcommerz/success")]
+    [AllowAnonymous]
+    public Task<IActionResult> SslCommerzSuccess(
+        [FromForm(Name = "tran_id")] string? tranId, [FromForm(Name = "val_id")] string? valId, [FromQuery] string? origin) =>
+        HandleSslCommerzCallbackAsync(tranId, origin, async id =>
+            !string.IsNullOrEmpty(valId) && await _paymentService.FinalizeSslCommerzPaymentAsync(id, valId)
+                ? "success"
+                : "failed");
 
+    [HttpPost("sslcommerz/fail")]
+    [AllowAnonymous]
+    public Task<IActionResult> SslCommerzFail([FromForm(Name = "tran_id")] string? tranId, [FromQuery] string? origin) =>
+        HandleSslCommerzCallbackAsync(tranId, origin, async id =>
+        {
+            await _paymentService.UpdatePaymentStatusAsync(id, "Failed");
+            return "failed";
+        });
+
+    [HttpPost("sslcommerz/cancel")]
+    [AllowAnonymous]
+    public Task<IActionResult> SslCommerzCancel([FromForm(Name = "tran_id")] string? tranId, [FromQuery] string? origin) =>
+        HandleSslCommerzCallbackAsync(tranId, origin, async id =>
+        {
+            await _paymentService.UpdatePaymentStatusAsync(id, "Cancelled");
+            return "cancelled";
+        });
+
+    // The passenger's browser is waiting on these routes, so every outcome is a redirect to the front end.
+    private async Task<IActionResult> HandleSslCommerzCallbackAsync(
+        string? tranId, string? origin, Func<string, Task<string>> getStatus)
+    {
+        var resultUrl = _configuration.ResolveResultUrl(origin, BASEURL);
+
+        if (string.IsNullOrEmpty(tranId))
+        {
+            return Redirect($"{resultUrl}?status=error");
+        }
+
+        try
+        {
+            var status = await getStatus(tranId);
+
+            return Redirect($"{resultUrl}?transactionId={Uri.EscapeDataString(tranId)}&status={status}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error processing SSLCommerz callback for {TransactionId}", tranId);
+
+            return Redirect($"{resultUrl}?status=error");
+        }
+    }
 
     [HttpGet("status/{merTxnId}")]
     [Authorize]

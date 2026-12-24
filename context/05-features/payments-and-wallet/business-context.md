@@ -16,7 +16,7 @@ Collect payment for a single-journey ticket or wallet recharge, record transacti
 
 - A single-journey fare is calculated server-side from station selection.
 - Account-balance payment is supported for single-journey tickets and deducts wallet funds before ticket generation.
-- Online payment uses AamarPay. The success callback validates the merchant transaction with the provider; current fulfillment credits wallet for wallet recharge or generates a ticket for other payment purposes.
+- Online payment uses SSLCommerz. The success callback validates the merchant transaction with the provider; current fulfillment credits wallet for wallet recharge or generates a ticket for other payment purposes.
 - Payment status can be queried by merchant transaction ID. Paid records are not overwritten by fail/cancel updates in the service.
 
 ## Acceptance criteria for parity

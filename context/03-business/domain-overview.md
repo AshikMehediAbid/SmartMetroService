@@ -10,6 +10,6 @@ last_review: 2026-10-01
 
 The current model links passengers to tickets, payments, wallet balances, RapidPass credentials, and journeys. Stations are ordered; distances connect station pairs; system settings supply unit and minimum fare values. A single-journey ticket starts `Fresh`, becomes `InUse` after an accepted entry scan, and is consumed after exit. A RapidPass records an entry in distributed cache and creates a completed journey and wallet deduction at exit.
 
-Account registration creates an application user and uses email OTP verification. Sign-in issues an access token and refresh token cookie. Online payments are initiated through AamarPay and validated server-to-server before the application marks the payment paid and issues a ticket or credits wallet funds.
+Account registration creates an application user and uses email OTP verification. Sign-in issues an access token and refresh token cookie. Online payments are initiated through SSLCommerz and validated server-to-server before the application marks the payment paid and issues a ticket or credits wallet funds.
 
 These are observed flows, not a complete operating policy. Confirm business decisions for refunds, ticket expiry, fare caps, concurrent scans, RapidPass lifecycle, settlement/reconciliation, and account deletion before implementing them.

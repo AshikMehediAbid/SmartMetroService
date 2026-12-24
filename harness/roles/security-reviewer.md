@@ -67,14 +67,14 @@ For every changed file, check the categories relevant to this codebase:
 
 **Money and payment integrity (domain-critical)**
 - A client-supplied fare, amount, balance or payment status trusted by the server (only a wallet-recharge amount is client-chosen, and it must be > 0)
-- A payment marked `Paid`, a ticket issued or a wallet credited without `AamarPayService.ValidatePaymentAsync` confirming `Successful` and the stored amount
+- A payment marked `Paid`, a ticket issued or a wallet credited without the gateway's server-side validation confirming the payment, its transaction id and the stored amount
 - A success callback that can credit or issue twice (missing idempotency per `MerTxnId`, check-then-act races)
 - Wallet debits that can overspend under concurrency, or that are saved apart from what they pay for
 - QR payloads: anything that lets a caller forge, alter or replay a ticket or RapidPass QR; new data in a payload
 
 **Data Exposure & Sensitive Information**
 - Sensitive data in API responses (password or token hashes, other users' data, stack traces, `ex.Message` of unexpected exceptions)
-- Passwords, OTPs, tokens, AamarPay `StoreId`/`SignatureKey` or connection strings in logs, exception messages or URLs that get logged
+- Passwords, OTPs, tokens, gateway `StoreId`/`StorePassword`/`SignatureKey` or connection strings in logs, exception messages or URLs that get logged
 - Error messages revealing internal architecture, SQL, or file paths
 
 **Infrastructure & Configuration**

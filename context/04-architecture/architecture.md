@@ -17,7 +17,7 @@ The API composition root registers application services and repositories, config
 ## External boundaries
 
 - Manual JWT issuer and Keycloak issuer are handled by separate bearer handlers behind a policy scheme.
-- AamarPay initiates and validates payments through application services.
+- SSLCommerz initiates and validates payments through application services.
 - Email is used by verification/recovery flows.
 - Redis stores temporary RapidPass entry-gate journey data.
 - QR payloads are encrypted before QR generation; PDF output is provided for tickets.

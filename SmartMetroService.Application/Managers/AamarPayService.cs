@@ -122,7 +122,7 @@ public class AamarPayService : IAamarPayService
             Amount = paymentRequest.Amount,
             Currency = "BDT",
             Status = "Pending",
-            PaymentProcessor = "AamarPay",
+            PaymentProcessor = PaymentProcessors.AamarPay,
             FromStationId = paymentRequest.FromStationId,
             ToStationId = paymentRequest.ToStationId,
             PaymentFor = (int)(paymentRequest.PaymentFor ?? PaymentFor.SingleJourney),

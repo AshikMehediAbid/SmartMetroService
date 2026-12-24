@@ -16,7 +16,7 @@ flowchart LR
     Admin[Metro administrator]
     Gate[Gate scanner client]
     Service[SmartMetroService API]
-    Gateway[AamarPay]
+    Gateway[SSLCommerz]
     Identity[Keycloak]
     Email[Email / SMTP]
     Passenger --> Service
@@ -40,7 +40,7 @@ flowchart LR
     Storage[Repositories and EF Core]
     Sql[(SQL Server)]
     Redis[(Redis distributed cache)]
-    Gateway[AamarPay]
+    Gateway[SSLCommerz]
     IdP[Keycloak]
     Email[Email service]
     Client --> Api --> App

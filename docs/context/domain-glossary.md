@@ -18,10 +18,10 @@ before building (`harness/playbooks/grilling.md`).
 | **Journey** | Every trip, for either ticket type: from, to, fare, start and end time, and the ticket type and id (a RapidPass or a single-journey ticket). One row per trip, written at entry as `InProgress` and closed at exit as `Complete`; an open trip is that `InProgress` row. | `Journey`, `JourneyStatus`, `TicketType` |
 | **QR payload** | The encrypted JSON inside a QR: ticket or RapidPass id, expiry and type. | `QrPayload`, `EncryptionService`, `QrCodeService` |
 | **Gate / scan** | A scanner at a station's entry or exit gate posting the QR text, station id and `Gate` (`Entry` / `Exit`). | `QrCodeRequest`, `ScannerService` |
-| **Payment** | One AamarPay transaction we started, identified by our `MerTxnId` (the `tran_id` we send). `PaymentFor` says what it buys. | `Payment`, `PaymentFor` (`SingleJourney`, `RapidPass`, `WalletRecharge`) |
-| **Payment method** | `Online` (AamarPay) or `AccountBalance` (wallet). | `PaymentMethod` |
-| **MerTxnId / PgTxnId / BankTrxId** | Our transaction id / AamarPay's / the bank's. Only `MerTxnId` is ours and unique. | `Payment` |
-| **Callback** | AamarPay posting the browser back to `success`, `fail` or `cancel` with `mer_txnid`. Not proof of payment by itself. | `PaymentController` |
-| **Validation** | Our server-to-server call to AamarPay's validation API that confirms a transaction's status and amount. The only proof of payment. | `AamarPayService.ValidatePaymentAsync` |
+| **Payment** | One gateway transaction we started (SSLCommerz; AamarPay before ADR 0005), identified by our `MerTxnId` (the `tran_id` we send). `PaymentFor` says what it buys. | `Payment`, `PaymentFor` (`SingleJourney`, `RapidPass`, `WalletRecharge`) |
+| **Payment method** | `Online` (SSLCommerz) or `AccountBalance` (wallet). | `PaymentMethod` |
+| **MerTxnId / PgTxnId / BankTrxId** | Our transaction id / the gateway's (SSLCommerz's `val_id`) / the bank's. Only `MerTxnId` is ours and unique. | `Payment` |
+| **Callback** | The gateway posting the browser back to `success`, `fail` or `cancel` with our transaction id. Not proof of payment by itself. | `PaymentController` |
+| **Validation** | Our server-to-server call to the gateway's validation API that confirms a transaction's status and amount. The only proof of payment. | `SSLCommerzService.ValidatePaymentAsync`, `AamarPayService.ValidatePaymentAsync` |
 | **OTP** | A 6-digit code e-mailed for e-mail verification (10 min) or password recovery (30 min). | `UserOTP`, `OtpType`, `OTPService` |
 | **Refresh token** | Long-lived (30 days) random token in an HttpOnly cookie, stored hashed, rotated on use. | `Token` (`RefreshTokens` table) |

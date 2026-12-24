@@ -13,7 +13,7 @@ last_review: 2026-10-01
 - .NET 10 SDK.
 - SQL Server reachable through `ConnectionStrings:DefaultConnection`.
 - Redis reachable through `ConnectionStrings:Redis` (code fallback: `localhost:6379`).
-- For real account/payment flows: appropriate SMTP, AamarPay, Keycloak, JWT, encryption, and frontend URL configuration.
+- For real account/payment flows: appropriate SMTP, SSLCommerz, Keycloak, JWT, encryption, and frontend URL configuration.
 
 Exact configuration keys are read in `DependencyConfig`, `DefaultAuthenticationConfig`, and the relevant services. Supply values through user-secrets/environment-specific configuration. Never commit usable secrets. Do not connect tests to production services.
 

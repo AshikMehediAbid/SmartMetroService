@@ -11,17 +11,19 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 | M2 | A wallet recharge amount is greater than zero. | `PaymentService.CompletePaymentAsync`, `WalletService.IncreaseWalletBalanceAsync` | 🟡 |
 | M3 | Money is exact: `decimal` in code, `decimal(18,2)` in SQL Server, BDT. | `Payment.Amount` only; fares are `int`, wallet balance is `double` | 🔴 G6 |
 | M4 | A wallet balance never goes negative. | RapidPass exit: conditional debit (`WHERE Balance >= fare`) ✅; wallet purchase: balance check then debit, not conditional | 🔴 G10 |
-| M5 | A wallet debit is saved together with the ticket or journey it pays for; a credit together with the `Paid` payment it comes from. | RapidPass exit: the journey close and the debit are one transaction ✅; wallet purchase and recharge: separate saves | 🔴 G10 |
+| M5 | A wallet debit is saved together with the ticket or journey it pays for; a credit together with the `Paid` payment it comes from. | RapidPass exit: the journey close and the debit are one transaction ✅; online recharge: the credit and `Paid` are one transaction (`PaymentService.MarkPaidAsync`) ✅; wallet purchase: separate saves | 🔴 G10 |
 | M6 | Each user has at most one wallet and at most one RapidPass. | code paths create one if missing; no unique index on `UserWallets.UserId` or `RapidPasses.UserId` | 🔴 G10 |
 | M7 | A fare is whole taka: `ceil(max(UnitFare × distance, MinimumFare) / 10) × 10`, computed in `decimal` (ADR 0002). | `FareCalculator` (pure) used by `StationService.GetFare`; unit tests and chart/purchase integration tests | ✅ |
 
 ## Payments
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
-| P1 | A payment is `Paid` only after AamarPay validation returns `Successful` with an amount equal to the stored `Payment.Amount`. | `PaymentController.Success` + `PaymentService.FinalizePaymentAsync` | 🟡 |
+| P1 | A payment is `Paid` only after the gateway's validation confirms it with an amount equal to the stored `Payment.Amount` (SSLCommerz: also the same transaction id and currency, and not high risk). | `PaymentService.FinalizeSslCommerzPaymentAsync`, `PaymentService.FinalizePaymentAsync`; `SSLCommerzPaymentTests` (rejected replies are tested for SSLCommerz only) | ✅ |
 | P2 | Finalizing is idempotent per `MerTxnId`: no second ticket or credit. | early return when already `Paid`; unique index on `MerTxnId`; but two concurrent callbacks can both pass the check | 🔴 G10 |
-| P3 | A `Paid` payment never changes status. | `UpdatePaymentStatusAsync` skips `Paid` | 🟡 |
-| P4 | AamarPay credentials never appear in logs, responses or exception messages. | review only | 🟡 |
+| P3 | A `Paid` payment never changes status. | `UpdatePaymentStatusAsync` skips `Paid`; tested for callbacks one after another (`SSLCommerzPaymentTests`), but a concurrent fail callback can still overwrite it (#32) | 🟡 |
+| P4 | Gateway credentials never appear in logs, responses or exception messages. | review; `SSLCommerzPaymentTests` checks the logs for the SSLCommerz password, which its validation API takes in the query string (`HttpClient` logging redacts it) | 🟡 |
+| P5 | Only the gateway that started a payment may finish it. | processor checks in `FinalizeSslCommerzPaymentAsync` and `FinalizePaymentAsync` + tests | ✅ |
+| P6 | A purchase with an unknown `PaymentFor` is rejected, so it cannot skip the server-side fare (M1). | `PaymentService.CompletePaymentAsync` + test | ✅ |
 
 ## Tickets, RapidPass, scanning
 | # | Invariant | Enforcement | Status |

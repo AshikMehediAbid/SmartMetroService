@@ -13,7 +13,7 @@ last_review: 2026-10-01
 - ASP.NET Core HTTP API with account/profile, station/fare, ticket, payment, wallet, scanner, and admin controllers.
 - Application services, domain entities, SQL Server persistence, EF Core migrations, and an xUnit integration-test project.
 - Manual JWT and Keycloak bearer-token validation paths.
-- Email OTP/password flows, AamarPay payment initiation/validation, QR generation, PDF ticket generation, and Redis-backed RapidPass entry state.
+- Email OTP/password flows, SSLCommerz payment initiation/validation, QR generation, PDF ticket generation, and Redis-backed RapidPass entry state.
 
 ## Not established by repository evidence
 
