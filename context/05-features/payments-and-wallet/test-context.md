@@ -8,7 +8,7 @@ last_review: 2026-10-01
 ---
 # Payment and Wallet Test Context
 
-No payment/wallet-specific tests were identified in the current test project.
+`SSLCommerzPaymentTests` covers online payment and its callbacks (AC1, AC3, AC4, AC5) and `WalletPurchaseFareTests` the wallet fare. Concurrent requests (#32) and cross-user access (#27) are not covered yet.
 
 | Criterion | Test expectation |
 | --- | --- |
@@ -19,4 +19,4 @@ No payment/wallet-specific tests were identified in the current test project.
 | AC5 | Failed/cancelled updates and paid-state immutability; status lookup behavior. |
 | AC6 | Cross-user balance/transaction access is denied; wallet ledger effects are exact. |
 
-Stub the AamarPay HTTP boundary. Assert persisted payment, ticket, and wallet state, not only response status.
+Stub the payment gateway HTTP boundary. Assert persisted payment, ticket, and wallet state, not only response status.

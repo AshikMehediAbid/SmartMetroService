@@ -28,7 +28,7 @@ How the HTTP surface works today, and the rules for new or changed routes. Shape
 | Code | When |
 | --- | --- |
 | 200 | success (also used for creates today; `201` is fine for new create routes) |
-| 302 | AamarPay callbacks redirect the browser to `BaseFeUrl` |
+| 302 | payment gateway callbacks redirect the browser to `BaseFeUrl` |
 | 400 | invalid model, `ValidationException`, `OtpException`, many expected failures today |
 | 401 | missing/invalid token, `UnauthorizedException`, missing refresh cookie |
 | 403 | authenticated without the required role (framework) |
@@ -52,8 +52,9 @@ How the HTTP surface works today, and the rules for new or changed routes. Shape
 | `GET/PUT api/admin/settings` | `Admin` | binds the `Settings` entity (G11) |
 | `GET api/journeys` | `[Authorize]` | scoped to the caller; paged (`page`, `pageSize` ≤ 100), filters `ticketType`, `from`/`to` on start time |
 | `GET api/journeys/{id}` | `[Authorize]` | scoped to the caller; another user's → 404 |
-| `POST api/payment` | `[Authorize]` | body e-mail must match the token |
+| `POST api/payment` | `[Authorize]` | body e-mail must match the token; 502 when the payment gateway fails |
 | `POST api/payment/success|fail|cancel` | anonymous (AamarPay) | form field `mer_txnid`; redirect |
+| `POST api/payment/sslcommerz/success|fail|cancel` | anonymous (SSLCommerz) | form fields `tran_id`, `val_id`; always redirects |
 | `GET api/payment/status/{merTxnId}` | `[Authorize]` | not scoped to the caller (G5) |
 | `POST api/scanner/qr-data` | anonymous | Q1, G4 |
 | `POST api/station/create`, `PUT/DELETE api/station/{stationId}` | `Admin` | |

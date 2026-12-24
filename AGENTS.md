@@ -30,19 +30,19 @@ Copilot, Codex. Keep rules here, not in a tool-specific file. The hard constrain
 ## 1. What this repo is
 SmartMetroService is the backend of a metro (MRT) ticketing service in Bangladesh: passenger accounts, stations and
 distance-based fares, a prepaid wallet, single-journey QR tickets, a reusable RapidPass QR charged per journey, gate
-scanning, and online payment through AamarPay in BDT. The client is an Angular app (CORS origin
+scanning, and online payment through SSLCommerz in BDT. The client is an Angular app (CORS origin
 `http://localhost:4200`); it lives outside this repo.
 
 ```text
 Angular app  ──Bearer JWT───────────┐
 Gate scanner ──QR payload───────────┼──> Api (controllers) ──> Application (managers) ──> Storage (EF Core) ──> SQL Server
-AamarPay     ──success/fail/cancel──┘                                  ├──> Redis (10 s repeat-scan marker only)
-                                                                       └──> AamarPay API, SMTP (OTP e-mail)
+SSLCommerz   ──success/fail/cancel──┘                                  ├──> Redis (10 s repeat-scan marker only)
+                                                                       └──> SSLCommerz API, SMTP (OTP e-mail)
 ```
 
 There are no product source documents in the repo. For **existing** behaviour the code is the truth. For **new**
 behaviour the issue and the user's stated intent are the truth; decisions go in `docs/adr/`, unknowns in
-`docs/context/open-questions.md`. Never invent metro or AamarPay behaviour: if neither the code nor the user says
+`docs/context/open-questions.md`. Never invent metro or payment gateway behaviour: if neither the code nor the user says
 it, raise it as an open question.
 
 ### Stack
@@ -105,7 +105,7 @@ unrelated issue: each gap gets its own issue. A reviewer reports a gap only when
 - **The suite is red on `master`.** `AuthFlowTests` fails: login sets no refresh-token cookie for an unverified
   user (known gap G2). A red result for that test alone is the baseline, not your regression; say so in the report.
 - **Secrets.** Real values live in user secrets (`UserSecretsId` in the Api csproj) or environment variables
-  (`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `AamarPay__StoreId`, …). `appsettings.json` holds
+  (`ConnectionStrings__DefaultConnection`, `Jwt__Key`, `SSLCommerz__StoreId`, …). `appsettings.json` holds
   placeholders such as `[See User Secrets]`; some committed values are not placeholders (known gap G1). Never add a
   real secret to a tracked file, and never print one in a report.
 - **Two token issuers.** The `SmartMetro` policy scheme reads the bearer token's `iss` claim: a Keycloak issuer goes
@@ -207,7 +207,7 @@ the code, in parallel by plan slice; `standard`-tier specialist reviewers review
 - Money paths (wallet debit/credit, payment finalization) get a test for the double-submit case (the same callback
   twice, or two purchases racing the balance).
 - Each test creates its own users and data; never depend on seed data, on another test, or on test order.
-- External services (AamarPay, SMTP, Keycloak) are replaced at the DI seam in tests; tests never call them for real.
+- External services (SSLCommerz, AamarPay, SMTP, Keycloak) are replaced at the DI seam in tests; tests never call them for real.
 
 ## 7. CI/CD
 Local gate: `scripts/ci.sh` (also `make ci`) builds `SmartMetroService.slnx` and `SmartMetroService.Tests`, then runs
@@ -240,7 +240,7 @@ Server: `.github/workflows/ci.yml` runs `scripts/ci.sh --build-only` on every PR
 - A user's wallet, tickets, RapidPass, payments, journeys and profile are reachable only by that user. Another user's
   resource returns **404**, the same as a missing one; never 403, never a message that confirms it exists.
 - Every action is `[Authorize]` unless it is deliberately anonymous: register, login, token refresh, logout, e-mail
-  and OTP verification, password recovery, station list, fare lookup, and the AamarPay callbacks. Admin operations
+  and OTP verification, password recovery, station list, fare lookup, and the payment gateway callbacks. Admin operations
   (stations, settings) are `[Authorize(Roles = "Admin")]`. Roles come from the token, never from a request body.
 - Gate scanning is a privileged operation; how a gate device authenticates is open question Q1. Until it is settled,
   do not widen what an anonymous scan can do.
@@ -255,13 +255,15 @@ Server: `.github/workflows/ci.yml` runs `scripts/ci.sh --build-only` on every PR
 - The wallet never goes negative. A debit checks the balance and debits in the same save as the ticket or journey it
   pays for, so two concurrent requests cannot both spend the same balance.
 
-### Payments (AamarPay)
-- Only a server-side validation call (`AamarPayService.ValidatePaymentAsync`) that returns `Successful` **and** an
-  amount equal to the stored `Payment.Amount` marks a payment `Paid`. The success redirect alone never does.
+### Payments (SSLCommerz; AamarPay only finishes its own, ADR 0005)
+- Only a server-side validation call marks a payment `Paid`: `SSLCommerzService.ValidatePaymentAsync` returning `VALID` or
+  `VALIDATED` **and** the stored payment's transaction id, amount and currency, not high risk (or
+  `AamarPayService.ValidatePaymentAsync` returning `Successful` and the stored amount). The success redirect alone never
+  does.
 - Finalizing is idempotent per `MerTxnId`: a second success callback for a `Paid` payment issues no second ticket and
   no second credit. The credit or ticket and the `Paid` status are saved together.
 - A `Paid` payment never changes status again. Status strings: `Pending`, `Paid`, `Failed`, `Cancelled`.
-- `StoreId` and `SignatureKey` never appear in logs, responses or exception messages.
+- `StoreId`, `StorePassword` and `SignatureKey` never appear in logs, responses or exception messages.
 
 ### Tickets, RapidPass and scanning
 - A QR payload is the AES-encrypted JSON of `QrPayload` (ticket id, expiry, type) only. No personal data in a QR.
@@ -294,7 +296,7 @@ Server: `.github/workflows/ci.yml` runs `scripts/ci.sh --build-only` on every PR
 - Do not use `float`/`double` for new money, or `DateTime.Now` in new code.
 - Do not hand-write or edit an existing migration.
 - Do not let a controller touch a repository or the DbContext.
-- Do not commit secrets, connection strings or keys; do not log tokens, OTPs, passwords or AamarPay credentials.
+- Do not commit secrets, connection strings or keys; do not log tokens, OTPs, passwords or gateway credentials.
 - Do not add infrastructure (a queue, a new store, a new external API) without an ADR.
 - Do not copy a pattern listed in `docs/context/known-gaps.md`.
 

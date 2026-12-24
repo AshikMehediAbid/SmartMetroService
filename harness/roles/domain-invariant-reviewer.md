@@ -77,7 +77,8 @@ finding. An item you cannot verify is `not verified`, with the reason
 - A recharge amount is greater than zero.
 
 ### 4. Payments
-- Only a successful `AamarPayService.ValidatePaymentAsync` with an
+- Only a successful `SSLCommerzService.ValidatePaymentAsync` (or, for
+  its own payments, `AamarPayService.ValidatePaymentAsync`) with an
   amount equal to the stored `Payment.Amount` marks a payment `Paid`;
   the redirect or callback alone never does.
 - Finalizing is idempotent per `MerTxnId`, including two callbacks at

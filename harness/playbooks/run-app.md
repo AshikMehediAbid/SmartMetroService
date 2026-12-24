@@ -20,7 +20,7 @@ Commands run from the repo root (or the worktree root), in bash.
 | API (`Development`) | `dotnet run --project SmartMetroService.Api` | http 5218, https 7246 |
 
 Redis is optional for correctness: gate scans store only the 10 s repeat-scan marker in it, and scans work with it down (a warning is logged). SMTP is needed for OTP
-e-mails (registration verification, password recovery); AamarPay
+e-mails (registration verification, password recovery); SSLCommerz
 sandbox credentials for online payments; Keycloak only for Keycloak
 tokens.
 
@@ -116,7 +116,7 @@ editors that run `.http` files.
    changed endpoint.
 3. For any ownership claim, prove it in a test with two users
    (`AGENTS.md` §6); a manual curl is evidence, not a regression test.
-4. Payments: only against the AamarPay **sandbox**; never with real
+4. Payments: only against the SSLCommerz **sandbox**; never with real
    credentials or real money.
 5. Capture evidence (status and response body, with tokens and personal
    data removed) and report it.

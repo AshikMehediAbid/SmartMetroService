@@ -17,7 +17,7 @@ last_review: 2026-10-01
 | Authentication | ASP.NET Core JWT bearer; manual SmartMetro JWT and Keycloak handlers selected by issuer |
 | Mapping/validation | AutoMapper; DTOs and ASP.NET model validation |
 | QR/PDF | QRCoder and QuestPDF |
-| Payment | AamarPay HTTP integration |
+| Payment | SSLCommerz HTTP integration |
 | Tests | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, EF Core InMemory |
 
 Package versions are defined by the project files and may change. Email, Keycloak, database, cache, payment, and encryption configuration must be checked in `appsettings*.json` by key name only; never copy configured secret values into context or examples.

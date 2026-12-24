@@ -96,8 +96,10 @@ The scanner does not check a RapidPass QR's expiry today (it checks wallet balan
 
 | From | Event | To | Where |
 | --- | --- | --- | --- |
-| — | AamarPay returned a `payment_url` | `Pending` | `AamarPayService.SavePaymentStatus` |
-| `Pending` (or `Failed`/`Cancelled`) | success callback + validation `Successful` + amount equal | `Paid`, `PaidAt`, gateway ids stored; wallet credited or ticket created | `PaymentService.FinalizePaymentAsync` |
+| — | SSLCommerz returned a `GatewayPageURL` | `Pending` | `SSLCommerzService.SavePendingPaymentAsync` |
+| `Pending` (or `Failed`/`Cancelled`) | SSLCommerz success callback + validation `VALID`/`VALIDATED` + transaction id, amount and currency equal + not high risk | `Paid`, `PaidAt`, gateway ids stored; wallet credited or ticket created | `PaymentService.FinalizeSslCommerzPaymentAsync` |
+| `Pending` (or `Failed`/`Cancelled`) | SSLCommerz success callback, but validation does not match or is high risk | no change | same |
+| `Pending` (or `Failed`/`Cancelled`) | AamarPay success callback + validation `Successful` + amount equal | `Paid`, `PaidAt`, gateway ids stored; wallet credited or ticket created | `PaymentService.FinalizePaymentAsync` |
 | `Paid` | success callback again | no change, reports success | same |
 | any but `Paid` | fail / cancel callback | `Failed` / `Cancelled` | `PaymentService.UpdatePaymentStatusAsync` |
 

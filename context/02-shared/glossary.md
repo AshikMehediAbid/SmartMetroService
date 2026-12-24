@@ -17,5 +17,6 @@ last_review: 2026-10-01
 | Journey | A recorded trip with user, entry/exit stations and times, fare, status, and optional RapidPass reference. |
 | Wallet | A user's stored balance, used for single-ticket account-balance purchase and RapidPass fare deduction; recharge is represented in payment flow. |
 | `Fresh` / `InUse` / `Used` / `Expired` | Ticket lifecycle enum values; exact transitions are described in the ticketing and gate-validation contracts. |
-| AamarPay | External payment gateway used for online payment initiation and server-side transaction validation. |
+| SSLCommerz | External payment gateway used for online payment initiation and server-side transaction validation. |
+| AamarPay | Previous payment gateway; its callbacks only finish payments already started there. |
 | Refresh token | Opaque token returned in the `refreshToken` cookie; persisted as a hash and rotated by the account service. |

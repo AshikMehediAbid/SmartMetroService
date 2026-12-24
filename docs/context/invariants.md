@@ -18,10 +18,12 @@ and, where it is 🟡 or 🔴, adds the test or fix only when that is the issue 
 ## Payments
 | # | Invariant | Enforcement | Status |
 | --- | --- | --- | --- |
-| P1 | A payment is `Paid` only after AamarPay validation returns `Successful` with an amount equal to the stored `Payment.Amount`. | `PaymentController.Success` + `PaymentService.FinalizePaymentAsync` | 🟡 |
+| P1 | A payment is `Paid` only after the gateway's validation confirms it with an amount equal to the stored `Payment.Amount` (SSLCommerz: also the same transaction id and currency, and not high risk). | `PaymentService.FinalizeSslCommerzPaymentAsync`, `PaymentService.FinalizePaymentAsync`; `SSLCommerzPaymentTests` (rejected replies are tested for SSLCommerz only) | ✅ |
 | P2 | Finalizing is idempotent per `MerTxnId`: no second ticket or credit. | early return when already `Paid`; unique index on `MerTxnId`; but two concurrent callbacks can both pass the check | 🔴 G10 |
-| P3 | A `Paid` payment never changes status. | `UpdatePaymentStatusAsync` skips `Paid` | 🟡 |
-| P4 | AamarPay credentials never appear in logs, responses or exception messages. | review only | 🟡 |
+| P3 | A `Paid` payment never changes status. | `UpdatePaymentStatusAsync` skips `Paid`; tested for callbacks one after another (`SSLCommerzPaymentTests`), but a concurrent fail callback can still overwrite it (#32) | 🟡 |
+| P4 | Gateway credentials never appear in logs, responses or exception messages. | review; `SSLCommerzPaymentTests` checks the logs for the SSLCommerz password, which its validation API takes in the query string (`HttpClient` logging redacts it) | 🟡 |
+| P5 | Only the gateway that started a payment may finish it. | processor checks in `FinalizeSslCommerzPaymentAsync` and `FinalizePaymentAsync` + tests | ✅ |
+| P6 | A purchase with an unknown `PaymentFor` is rejected, so it cannot skip the server-side fare (M1). | `PaymentService.CompletePaymentAsync` + test | ✅ |
 
 ## Tickets, RapidPass, scanning
 | # | Invariant | Enforcement | Status |

@@ -20,7 +20,7 @@ SmartMetroService.Api ──> SmartMetroService.Application ──> SmartMetroSe
 | `Tests` | xUnit tests through `WebApplicationFactory<Program>` | Api (and through it everything) |
 
 The "manager" name is the folder; the classes are `…Service` and are registered as `I…Service`. One manager may call
-another (`PaymentService` calls `StationService`, `WalletService`, `TicketService`, `AamarPayService`).
+another (`PaymentService` calls `StationService`, `WalletService`, `TicketService`, `SSLCommerzService`, `AamarPayService`).
 
 ## Request path
 
@@ -64,13 +64,17 @@ other station.
 token e-mail must equal the body's `UserEmail` → fare from `GetFare` → balance check → wallet debit (saved) → ticket
 created `Fresh` with a 2-day expiry (saved) → QR bytes generated from the encrypted `QrPayload` (saved). Three saves.
 
-**Buy online** (`PaymentMethod.Online`, also for RapidPass purchase and wallet recharge): `AamarPayService` posts the
-payment request (new `tran_id` GUID) and stores a `Pending` `Payment` row, then returns AamarPay's `payment_url`.
-AamarPay later posts the browser back to `api/payment/success|fail|cancel` with `mer_txnid`:
-- success → server-side validation call to AamarPay → if `Successful`, `FinalizePaymentAsync` checks the stored row,
-  status and amount, then credits the wallet (recharge) or creates the ticket, marks the row `Paid` and redirects the
-  browser to `BaseFeUrl?transactionId=…&status=…`.
+**Buy online** (`PaymentMethod.Online`, also for RapidPass purchase and wallet recharge): `SSLCommerzService` posts
+the payment request (new 30-character `tran_id`) and stores a `Pending` `Payment` row, then returns SSLCommerz's
+`GatewayPageURL`. SSLCommerz later posts the browser back to `api/payment/sslcommerz/success|fail|cancel` with `tran_id`
+(and `val_id` on success):
+- success → `FinalizeSslCommerzPaymentAsync` validates `val_id` server-side with SSLCommerz → if `VALID`/`VALIDATED`,
+  with the stored row's transaction id, amount and currency, and not high risk, it credits the wallet (recharge) or
+  creates the ticket, marks the row `Paid`, and the browser is redirected to `BaseFeUrl?transactionId=…&status=…`.
 - fail / cancel → status `Failed` / `Cancelled` unless already `Paid`, then redirect.
+
+AamarPay no longer starts payments. Its callbacks, `api/payment/success|fail|cancel` with `mer_txnid`, still finish
+payments that were started there (`FinalizePaymentAsync`; ADR 0005).
 
 **Scan a QR at a gate** (`POST api/scanner/qr-data`, anonymous): decrypt the payload (AES, key and IV from
 `EncryptionKey`), then by `QrType`:
@@ -104,7 +108,9 @@ AamarPay later posts the browser back to `api/payment/success|fail|cancel` with 
 | `Email:*` | `EmailService` (SMTP) | OTP and password-recovery mail |
 | `EncryptionKey:Key`, `EncryptionKey:IV` | `EncryptionService` | QR payload encryption |
 | `AamarPay:StoreId`, `SignatureKey`, `ApiUrl`, `ValidationApiUrl`, `CallbackUrls:*` | `AamarPayService` | |
-| `BaseFeUrl` | `PaymentController` | where callbacks redirect the browser |
+| `SSLCommerz:StoreId`, `StorePassword`, `ApiUrl`, `ValidationApiUrl`, `CallbackUrls:*` | `SSLCommerzService` | read on use, so a missing key fails only online payments |
+| `Cors:AllowedOrigins` | CORS policy, `PaymentController` | the trusted front ends; SSLCommerz callbacks return only to one of these |
+| `BaseFeUrl` | `PaymentController` | default front end and the result page's path for callback redirects |
 | `AdminConfiguration:*` | — | present in `appsettings.json`; no code reads it on `master` |
 
 Real values belong in user secrets or environment variables (`AGENTS.md` §2a).

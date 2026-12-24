@@ -8,7 +8,7 @@ known gap (`docs/context/known-gaps.md`): the rule still holds, and closing the 
 
 A journey's fare comes from `StationService.GetFare` (station order, `StationDistances`, `Settings.UnitFare` and
 `MinimumFare`); a client-supplied fare or amount is never trusted for a journey. The only client-chosen amount is a
-wallet recharge, which must be greater than zero and is still confirmed by AamarPay's validation. New money is
+wallet recharge, which must be greater than zero and is still confirmed by the gateway's validation. New money is
 `decimal` (`decimal(18,2)` in SQL Server) in BDT; never `float` or `double`.
 
 **Enforcement**: `domain-invariant-reviewer` on every fare, wallet or payment change. Fare calculation has tests: rounding
@@ -26,12 +26,14 @@ for every money path. Today's split saves: known gap G10.
 
 ## 3. Only a verified gateway validation marks a payment paid
 
-A payment becomes `Paid` only after `AamarPayService.ValidatePaymentAsync` returns `Successful` with an amount equal to
-the stored `Payment.Amount`. The browser redirect or callback alone never does. Finalizing is idempotent per
+A payment becomes `Paid` only after a server-side validation call confirms it with an amount equal to the stored
+`Payment.Amount`: `SSLCommerzService.ValidatePaymentAsync` returning `VALID` or `VALIDATED` for the same transaction and
+currency, not high risk, or `AamarPayService.ValidatePaymentAsync` returning `Successful`. The browser redirect or callback alone never does. Finalizing is idempotent per
 `MerTxnId`, and a `Paid` payment never changes status again.
 
-**Enforcement**: the checks in `PaymentService.FinalizePaymentAsync` (status, amount, `MerTxnId` match) and the unique
-index on `Payments.MerTxnId`; `domain-invariant-reviewer` and `security-reviewer` on every payment change. No test yet.
+**Enforcement**: the checks in `PaymentService.FinalizeSslCommerzPaymentAsync` and `FinalizePaymentAsync` (status, amount,
+`MerTxnId` match) and the unique index on `Payments.MerTxnId`; `SSLCommerzPaymentTests`; `domain-invariant-reviewer` and
+`security-reviewer` on every payment change. Concurrent callbacks: known gap G10.
 
 ## 4. A ticket is never accepted twice
 
@@ -70,7 +72,7 @@ migrations EF does not see: known gap G9.
 
 ## 8. No secrets or personal data where they don't belong
 
-No secret (connection string, JWT key, encryption key, AamarPay store id or signature key, SMTP password, admin
+No secret (connection string, JWT key, encryption key, payment gateway store id, password or signature key, SMTP password, admin
 password) in a tracked file; they live in user secrets or environment variables. Logs, exception messages, API errors
 and QR payloads carry no passwords, OTPs, tokens or credentials. Refresh tokens are stored only as SHA-256 hashes and
 passwords only as BCrypt hashes.
